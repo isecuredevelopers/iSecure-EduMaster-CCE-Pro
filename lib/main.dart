@@ -101,6 +101,7 @@ class MainShellScreen extends StatefulWidget {
 }
 
 class _MainShellScreenState extends State<MainShellScreen> {
+  final GlobalKey<ScaffoldState> _mobileScaffoldKey = GlobalKey<ScaffoldState>();
   int _currentIndex = 0;
   final List<int> _backStack = [];
   final List<int> _forwardStack = [];
@@ -205,6 +206,15 @@ class _MainShellScreenState extends State<MainShellScreen> {
     if (isStudent) {
       const allowed = {5, 6, 15, 25, 27};
       return allowed.contains(index) ? index : 15;
+    }
+    final currentUser = _observedState?.currentUser;
+    if (currentUser?.isPeon == true) {
+      const allowedPeon = {0, 21, 22, 24, 27};
+      return allowedPeon.contains(index) ? index : 0;
+    }
+    final isAdmin = currentUser?.isAdmin ?? true;
+    if (!isAdmin && (index == 1 || index == 13 || index == 14)) {
+      return 0;
     }
     return (index >= 0 && index <= 27) ? index : 0;
   }
@@ -329,7 +339,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               Text(
                 state.school.schoolName.isNotEmpty
                     ? state.school.schoolName
-                    : 'जिल्हा परिषद प्राथमिक शाळा',
+                    : context.tr('default_school_name'),
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
@@ -338,9 +348,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 4),
-              const Text(
-                '॥ शिक्षण हेच जीवन ॥ • iSecure EduMaster CCE Pro',
-                style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+              Text(
+                context.tr('app_loading'),
+                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
               ),
               const SizedBox(height: 24),
               const SizedBox(
@@ -361,9 +371,17 @@ class _MainShellScreenState extends State<MainShellScreen> {
       return const LoginScreen();
     }
 
+    final isStudent = state.currentUser?.isStudent ?? false;
+    final effectiveIndex = _normalizeIndex(_currentIndex, isStudent);
+    final isWindows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+    final isMobile = MediaQuery.of(context).size.width < 900;
+    final homeIndex = _homeIndex(isStudent);
+    final prevIndex = _previousPageIndex(isStudent);
+    final nextIndex = _forwardStack.isNotEmpty ? _forwardStack.last : null;
+
     Widget currentScreen;
-    if (state.currentUser?.isStudent ?? false) {
-      switch (_currentIndex) {
+    if (isStudent) {
+      switch (effectiveIndex) {
         case 5:
           currentScreen = const AttendanceScreen();
           break;
@@ -379,10 +397,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
         case 15:
         case 0:
         default:
-          currentScreen = const StudentParentPortalScreen();
+          currentScreen = StudentParentPortalScreen(embeddedInShell: isMobile);
       }
     } else {
-      switch (_currentIndex) {
+      switch (effectiveIndex) {
         case 0:
           currentScreen = DashboardScreen(onNavigate: _navigateTo);
           break;
@@ -429,7 +447,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           currentScreen = const TeacherAllocationScreen();
           break;
         case 15:
-          currentScreen = const StudentParentPortalScreen();
+          currentScreen = StudentParentPortalScreen(embeddedInShell: isMobile);
           break;
         case 16:
           currentScreen = const HomeworkExamManagementScreen();
@@ -472,14 +490,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
       }
     }
 
-    final isStudent = state.currentUser?.isStudent ?? false;
-    final effectiveIndex = _normalizeIndex(_currentIndex, isStudent);
-    final isWindows = !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-    final isMobile = MediaQuery.of(context).size.width < 900;
-    final homeIndex = _homeIndex(isStudent);
-    final prevIndex = _previousPageIndex(isStudent);
-    final nextIndex = _forwardStack.isNotEmpty ? _forwardStack.last : null;
-
     Widget buildContentWithWindowsNavBar() {
       return Column(
         children: [
@@ -490,20 +500,25 @@ class _MainShellScreenState extends State<MainShellScreen> {
             currentTitle: WindowsPageNavBar.titleForIndex(
               effectiveIndex,
               isStudent: isStudent,
+              langCode: state.currentLanguage,
             ),
             previousTitle: prevIndex != null
                 ? WindowsPageNavBar.titleForIndex(
                     prevIndex,
                     isStudent: isStudent,
+                    langCode: state.currentLanguage,
                   )
                 : null,
             nextTitle: nextIndex != null
                 ? WindowsPageNavBar.titleForIndex(
                     nextIndex,
                     isStudent: isStudent,
+                    langCode: state.currentLanguage,
                   )
                 : null,
-            homeLabel: isStudent ? 'पोर्टल' : 'डॅशबोर्ड',
+            homeLabel: isStudent
+                ? context.tr('nav_home_portal')
+                : context.tr('nav_home_dashboard'),
             onBack: () => _goBack(isStudent),
             onForward: () => _goForward(isStudent),
             onHome: () => _navigateTo(homeIndex),
@@ -514,7 +529,6 @@ class _MainShellScreenState extends State<MainShellScreen> {
     }
 
     if (isMobile) {
-      final scaffoldKey = GlobalKey<ScaffoldState>();
       final int bottomNavIndex;
       if (isStudent) {
         switch (effectiveIndex) {
@@ -563,7 +577,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           }
         },
         child: Scaffold(
-          key: scaffoldKey,
+          key: _mobileScaffoldKey,
           appBar: AppBar(
             backgroundColor: AppColors.sidebarBg,
             foregroundColor: Colors.white,
@@ -571,8 +585,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
             titleSpacing: 0,
             leading: IconButton(
               icon: const Icon(Icons.menu_rounded, color: Colors.white),
-              tooltip: 'मेनू उघडा',
-              onPressed: () => scaffoldKey.currentState?.openDrawer(),
+              tooltip: context.tr('open_menu_tooltip'),
+              onPressed: () => _mobileScaffoldKey.currentState?.openDrawer(),
             ),
             title: Row(
               children: [
@@ -742,7 +756,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     _navigateTo(27);
                     break;
                   case 4:
-                    scaffoldKey.currentState?.openDrawer();
+                    _mobileScaffoldKey.currentState?.openDrawer();
                     break;
                 }
               }

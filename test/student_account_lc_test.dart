@@ -154,49 +154,102 @@ void main() {
       expect(find.byType(LoginScreen), findsOneWidget);
     });
 
-    testWidgets('LoginScreen shows clean Student Tab with NO roles displayed', (
-      tester,
-    ) async {
-      final provider = AppStateProvider();
+    testWidgets(
+      'Android LoginScreen shows ONLY Student & Parent login with NO staff tab or roles',
+      (tester) async {
+        final provider = AppStateProvider();
 
-      await tester.pumpWidget(
-        ChangeNotifierProvider.value(
-          value: provider,
-          child: const MaterialApp(home: LoginScreen()),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: provider,
+            child: const MaterialApp(home: LoginScreen()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
 
-      // Check for Segmented Switcher
-      expect(find.text('विद्यार्थी व पालक'), findsWidgets);
-      expect(find.text('शिक्षक व कर्मचारी'), findsOneWidget);
+        // Staff tab & direct preview must NOT exist on Android
+        expect(find.text('शिक्षक व कर्मचारी'), findsNothing);
+        expect(find.text('प्रणालीमध्ये प्रवेश करा (Sign In)'), findsNothing);
+        expect(
+          find.text('विद्यार्थी व पालक पोर्टल (थेट पूर्वावलोकन) 📱'),
+          findsNothing,
+        );
 
-      // Tap on Student tab
-      await tester.tap(find.text('विद्यार्थी व पालक').first);
-      await tester.pump(const Duration(milliseconds: 300));
+        // Student login form is directly visible
+        expect(find.text('विद्यार्थी व पालक लॉगिन'), findsOneWidget);
+        expect(
+          find.text('जनरल रजिस्टर नंबर (GR No.) / सरल आयडी'),
+          findsOneWidget,
+        );
+        final studentIdField = tester.widget<TextField>(find.byType(TextField).first);
+        expect(studentIdField.enableSuggestions, isFalse);
+        expect(studentIdField.autocorrect, isFalse);
+        expect(studentIdField.enableIMEPersonalizedLearning, isFalse);
+        expect(studentIdField.autofillHints, isNull);
+        expect(find.textContaining('780, 101'), findsNothing);
+        expect(
+          find.text('आपला GR नंबर किंवा सरल आयडी प्रविष्ट करा'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('पासवर्ड किंवा जन्मतारीख (Password / DOB)'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('विद्यार्थी पोर्टलमध्ये प्रवेश करा'),
+          findsOneWidget,
+        );
 
-      // In Student mode, GR No field and Password/DOB field are visible
-      expect(
-        find.text('जनरल रजिस्टर नंबर (GR No.) / सरल आयडी'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('पासवर्ड किंवा जन्मतारीख (Password / DOB)'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('विद्यार्थी पोर्टलमध्ये प्रवेश करा'),
-        findsOneWidget,
-      );
+        // Zero staff roles displayed
+        expect(find.text('भूमिका निवडा (Select Login Role):'), findsNothing);
+        expect(find.text('Vargshikshak (वर्गशिक्षक)'), findsNothing);
+        expect(find.text('Mukhyadhyapak (मुख्याध्यापक)'), findsNothing);
+        expect(find.text('Shipai (शिपाई)'), findsNothing);
+        expect(find.text('Admin (प्रशासक)'), findsNothing);
+        expect(find.text('Superadmin (सुपर ॲडमीन)'), findsNothing);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
 
-      // Zero roles displayed in student mode!
-      expect(find.text('भूमिका निवडा (Select Login Role):'), findsNothing);
-      expect(find.text('Vargshikshak (वर्गशिक्षक)'), findsNothing);
-      expect(find.text('Mukhyadhyapak (मुख्याध्यापक)'), findsNothing);
-      expect(find.text('Shipai (शिपाई)'), findsNothing);
-      expect(find.text('Admin (प्रशासक)'), findsNothing);
-      expect(find.text('Superadmin (सुपर ॲडमीन)'), findsNothing);
-    });
+    testWidgets(
+      'Windows LoginScreen shows ONLY Teacher & Staff login with NO student login',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final provider = AppStateProvider();
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: provider,
+            child: const MaterialApp(home: LoginScreen()),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // Student tab, student form, and direct preview must NOT exist on Windows
+        expect(find.text('विद्यार्थी व पालक'), findsNothing);
+        expect(find.text('विद्यार्थी व पालक लॉगिन'), findsNothing);
+        expect(
+          find.text('जनरल रजिस्टर नंबर (GR No.) / सरल आयडी'),
+          findsNothing,
+        );
+        expect(
+          find.text('विद्यार्थी व पालक पोर्टल (थेट पूर्वावलोकन) 📱'),
+          findsNothing,
+        );
+
+        // Teacher & Staff login form is directly visible
+        expect(find.text('प्रणालीमध्ये प्रवेश करा (Sign In)'), findsOneWidget);
+        expect(find.text('वापरकर्ता नाव (Username / Login ID)'), findsOneWidget);
+        expect(find.text('लॉगिन करा (Sign In)'), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+    );
 
     testWidgets(
       'StudentParentPortalScreen locks student switching when student is logged in',

@@ -27,6 +27,7 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
   String _statusMessage = '';
   Uint8List? _pdfBytes;
   bool _isOfflineCached = false;
+  bool _isSummaryMode = false;
   File? _localFile;
 
   // Zoom & Screen controls
@@ -108,6 +109,8 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
   Future<void> _checkAndLoadCachedBook() async {
     setState(() {
       _isLoading = true;
+      _progress = 0.0;
+      _isSummaryMode = false;
       _statusMessage = 'ई-पुस्तकाची पडताळणी करत आहे...';
     });
 
@@ -128,6 +131,7 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
       setState(() {
         _pdfBytes = null;
         _isOfflineCached = false;
+        _localFile = null;
         _isLoading = false;
         _statusMessage = '';
       });
@@ -135,9 +139,15 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
   }
 
   Future<void> _downloadOfficialPdf() async {
+    if (_isLoading) return;
+    if (kIsWeb) {
+      EbookService.openOfficialUrl(_currentResource.pdfUrl);
+      return;
+    }
     setState(() {
       _isLoading = true;
       _progress = 0.0;
+      _isSummaryMode = false;
       _statusMessage = 'बालभारती सर्व्हरवरून ई-पुस्तक डाउनलोड होत आहे...';
     });
 
@@ -202,8 +212,13 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
   }
 
   Future<void> _loadSyllabusSummaryPdf() async {
+    if (_isLoading) return;
     setState(() {
       _isLoading = true;
+      _progress = 0.0;
+      _isOfflineCached = false;
+      _localFile = null;
+      _isSummaryMode = true;
       _statusMessage = 'मराठी अभ्यासक्रम व स्वाध्याय पुस्तिका तयार होत आहे...';
     });
 
@@ -228,6 +243,7 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final themeColor = Color(widget.subject.colorHex);
+    final showAppBarZoom = MediaQuery.of(context).size.width >= 600;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
@@ -241,18 +257,21 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
                 children: [
                   Text(
                     'इयत्ता ${widget.subject.standard} वी • ${widget.subject.subjectName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 13, color: Colors.white70),
                   ),
                   Text(
                     _currentResource.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
               actions: [
-                if (_pdfBytes != null) ...[
+                if (_pdfBytes != null && showAppBarZoom) ...[
                   IconButton(
                     icon: const Icon(Icons.zoom_out, size: 20),
                     tooltip: 'झूम कमी करा (-)',
@@ -351,8 +370,13 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
                             ),
                             onSelected: (val) {
                               if (val) {
+                                _resetZoom();
                                 setState(() {
                                   _currentResource = eb;
+                                  _pdfBytes = null;
+                                  _localFile = null;
+                                  _isOfflineCached = false;
+                                  _isSummaryMode = false;
                                 });
                                 _checkAndLoadCachedBook();
                               }
@@ -368,96 +392,113 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
             // Action & Status Banner (hidden in fullscreen)
             if (!_isFullscreen)
               Container(
+                width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 decoration: const BoxDecoration(
                   color: Colors.white,
                   border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
                 ),
-                child: Row(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: _isOfflineCached
-                            ? Colors.green.shade50
-                            : Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Icon(
-                        _isOfflineCached
-                            ? Icons.check_circle
-                            : Icons.cloud_download,
-                        size: 18,
-                        color: _isOfflineCached ? Colors.green : themeColor,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: _isOfflineCached
+                                ? Colors.green.shade50
+                                : Colors.blue.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Icon(
                             _isOfflineCached
-                                ? 'अधिकृत बालभारती ई-पुस्तक ऑफलाइन सेव्ह आहे (${_currentResource.sizeLabel})'
-                                : 'अधिकृत बालभारती ई-पुस्तक (${_currentResource.sizeLabel.isNotEmpty ? _currentResource.sizeLabel : "PDF"})',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
+                                ? Icons.check_circle
+                                : Icons.cloud_download,
+                            size: 18,
+                            color: _isOfflineCached ? Colors.green : themeColor,
                           ),
-                          Text(
-                            'प्रकाशक: ${widget.subject.publisher} • कोड: ${_currentResource.bookCode}',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: Colors.grey.shade600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _isOfflineCached
+                                    ? 'अधिकृत बालभारती ई-पुस्तक ऑफलाइन सेव्ह आहे (${_currentResource.sizeLabel})'
+                                    : 'अधिकृत बालभारती ई-पुस्तक (${_currentResource.sizeLabel.isNotEmpty ? _currentResource.sizeLabel : "PDF"})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                'प्रकाशक: ${widget.subject.publisher} • कोड: ${_currentResource.bookCode}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Colors.grey.shade600,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    if (!_isOfflineCached)
-                      ElevatedButton.icon(
-                        onPressed: _isLoading ? null : _downloadOfficialPdf,
-                        icon: const Icon(Icons.download, size: 15),
-                        label: const Text('डाउनलोड'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: themeColor,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (!_isOfflineCached)
+                          ElevatedButton.icon(
+                            onPressed: _isLoading ? null : _downloadOfficialPdf,
+                            icon: const Icon(Icons.download, size: 15),
+                            label: const Text('डाउनलोड'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: themeColor,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              textStyle: const TextStyle(fontSize: 11),
+                            ),
+                          )
+                        else
+                          OutlinedButton.icon(
+                            onPressed: _isLoading ? null : _downloadOfficialPdf,
+                            icon: const Icon(Icons.refresh, size: 14),
+                            label: const Text('पुन्हा डाउनलोड'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 5,
+                              ),
+                              textStyle: const TextStyle(fontSize: 10.5),
+                            ),
                           ),
-                          textStyle: const TextStyle(fontSize: 11),
-                        ),
-                      )
-                    else
-                      OutlinedButton.icon(
-                        onPressed: _downloadOfficialPdf,
-                        icon: const Icon(Icons.refresh, size: 14),
-                        label: const Text('पुन्हा डाउनलोड'),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
+                        OutlinedButton.icon(
+                          onPressed: _isLoading ? null : _loadSyllabusSummaryPdf,
+                          icon: const Icon(Icons.auto_stories, size: 14),
+                          label: const Text('अभ्यासक्रम वही'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            textStyle: const TextStyle(fontSize: 10.5),
                           ),
-                          textStyle: const TextStyle(fontSize: 10.5),
                         ),
-                      ),
-                    const SizedBox(width: 6),
-                    OutlinedButton.icon(
-                      onPressed: _loadSyllabusSummaryPdf,
-                      icon: const Icon(Icons.auto_stories, size: 14),
-                      label: const Text('अभ्यासक्रम वही'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 5,
-                        ),
-                        textStyle: const TextStyle(fontSize: 10.5),
-                      ),
+                      ],
                     ),
                   ],
                 ),
@@ -517,7 +558,9 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
                                 allowSharing: true,
                                 dpi: 144,
                                 maxPageWidth: 720,
-                                pdfFileName: '${_currentResource.bookCode}.pdf',
+                                pdfFileName: _isSummaryMode
+                                    ? '${widget.subject.subjectCode}_syllabus_notes.pdf'
+                                    : '${_currentResource.bookCode}.pdf',
                               ),
                             ),
                           ),

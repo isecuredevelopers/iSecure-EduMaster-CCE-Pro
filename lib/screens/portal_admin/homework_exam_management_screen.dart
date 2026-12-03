@@ -34,9 +34,58 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
     super.dispose();
   }
 
+  List<String> _divisionsForStandard(AppStateProvider state, int std) {
+    final user = state.currentUser;
+    if (user == null || user.isAdmin) {
+      return state.availableDivisions.isNotEmpty
+          ? state.availableDivisions
+          : ['1'];
+    }
+    final allocated = user.getAllocatedDivisionsFor(std);
+    return allocated.isNotEmpty ? allocated : ['1'];
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
+    final currentUser = state.currentUser;
+    final isBlocked = (currentUser?.isStudent ?? false) || (currentUser?.isPeon ?? false);
+    final isMobile = MediaQuery.of(context).size.width < 760;
+
+    if (isBlocked) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        appBar: AppBar(title: const Text('स्वाध्याय व ऑनलाइन परीक्षा व्यवस्थापन')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'या विभागासाठी प्रवेश अनुमती नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final validStds = state.availableStandards.isNotEmpty
+        ? state.availableStandards
+        : [1, 2, 3, 4, 5, 6, 7, 8];
+    if (!validStds.contains(_selectedStd)) {
+      _selectedStd = validStds.first;
+    }
+    final validDivs = _divisionsForStandard(state, _selectedStd);
+    if (!validDivs.contains(_selectedDiv)) {
+      _selectedDiv = validDivs.first;
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -44,16 +93,24 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
         children: [
           // Screen Header
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 14 : 24, vertical: 14),
             decoration: const BoxDecoration(
               color: Colors.white,
               border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 10,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: isMobile ? MediaQuery.of(context).size.width - 32 : 760,
+                  ),
                   child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
                         padding: const EdgeInsets.all(10),
@@ -61,7 +118,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                           color: const Color(0xFF2563EB).withOpacity(0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: const Icon(Icons.menu_book, color: Color(0xFF2563EB), size: 24),
+                        child: const Icon(Icons.menu_book, color: Color(0xFF2563EB), size: 22),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -71,16 +128,18 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                             const Text(
                               'स्वाध्याय व ऑनलाइन परीक्षा व्यवस्थापन (Homework & Online Exams)',
                               style: TextStyle(
-                                fontSize: 16.5,
+                                fontSize: 16,
                                 fontWeight: FontWeight.bold,
                                 color: Color(0xFF0F172A),
                               ),
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              'येथे दिलेला गृहपाठ व परीक्षा अँड्रॉइड व आयओएस ॲपमध्ये विद्यार्थ्यांना त्वरित उपलब्ध होतात. 📱',
+                              'येथे दिलेला गृहपाठ व परीक्षा अँड्रॉइड व आयओएस ॲपमध्ये विद्यार्थ्यांना त्वरित उपलब्ध होतात.',
                               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
@@ -89,8 +148,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                     ],
                   ),
                 ),
-                const SizedBox(width: 14),
-                // App Sync Status Pill
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(
@@ -120,33 +177,31 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
 
           // Tab Bar & Filter Controls
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 24, vertical: 10),
             color: Colors.white,
-            child: Row(
-              children: [
-                // Tabs
-                SizedBox(
-                  width: 480,
-                  child: TabBar(
-                    controller: _tabController,
-                    labelColor: const Color(0xFF2563EB),
-                    unselectedLabelColor: const Color(0xFF64748B),
-                    indicatorColor: const Color(0xFF2563EB),
-                    indicatorWeight: 3,
-                    labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    tabs: const [
-                      Tab(icon: Icon(Icons.assignment, size: 18), text: 'घरचा अभ्यास (Homework)'),
-                      Tab(icon: Icon(Icons.quiz, size: 18), text: 'ऑनलाइन परीक्षा व निकाल (Exams)'),
-                    ],
-                  ),
-                ),
-                const Spacer(),
-
-                // Class & Div Selector
-                Row(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final narrow = constraints.maxWidth < 820;
+                final tabBar = TabBar(
+                  controller: _tabController,
+                  isScrollable: narrow,
+                  labelColor: const Color(0xFF2563EB),
+                  unselectedLabelColor: const Color(0xFF64748B),
+                  indicatorColor: const Color(0xFF2563EB),
+                  indicatorWeight: 3,
+                  labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                  tabs: const [
+                    Tab(icon: Icon(Icons.assignment, size: 18), text: 'घरचा अभ्यास (Homework)'),
+                    Tab(icon: Icon(Icons.quiz, size: 18), text: 'ऑनलाइन परीक्षा व निकाल (Exams)'),
+                  ],
+                );
+                final filters = Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     const Text('इयत्ता:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
@@ -156,25 +211,28 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<int>(
                           value: _selectedStd,
-                          items: state.availableStandards.map((std) {
+                          items: validStds.map((std) {
                             return DropdownMenuItem(
                               value: std,
-                              child: Text('इयत्ता $std ली', style: const TextStyle(fontSize: 13)),
+                              child: Text('इयत्ता $std वी', style: const TextStyle(fontSize: 13)),
                             );
                           }).toList(),
                           onChanged: (val) {
                             if (val != null) {
+                              state.setStandard(val);
+                              final nextDivs = _divisionsForStandard(state, val);
                               setState(() {
                                 _selectedStd = val;
+                                if (!nextDivs.contains(_selectedDiv)) {
+                                  _selectedDiv = nextDivs.first;
+                                }
                               });
                             }
                           },
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
                     const Text('तुकडी:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                       decoration: BoxDecoration(
@@ -183,10 +241,8 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ),
                       child: DropdownButtonHideUnderline(
                         child: DropdownButton<String>(
-                          value: state.availableDivisions.contains(_selectedDiv)
-                              ? _selectedDiv
-                              : (state.availableDivisions.isNotEmpty ? state.availableDivisions.first : '1'),
-                          items: state.availableDivisions.map((div) {
+                          value: _selectedDiv,
+                          items: validDivs.map((div) {
                             return DropdownMenuItem(
                               value: div,
                               child: Text('तुकडी $div', style: const TextStyle(fontSize: 13)),
@@ -194,6 +250,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                           }).toList(),
                           onChanged: (val) {
                             if (val != null) {
+                              state.setDivision(val);
                               setState(() {
                                 _selectedDiv = val;
                               });
@@ -203,8 +260,27 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ),
                     ),
                   ],
-                ),
-              ],
+                );
+
+                if (narrow) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      tabBar,
+                      const SizedBox(height: 10),
+                      filters,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    SizedBox(width: 480, child: tabBar),
+                    const Spacer(),
+                    filters,
+                  ],
+                );
+              },
             ),
           ),
           const Divider(height: 1, color: Color(0xFFE2E8F0)),
@@ -214,11 +290,8 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
             child: TabBarView(
               controller: _tabController,
               children: [
-                // Tab 1: Homework Management
-                _buildHomeworkManagementTab(state),
-
-                // Tab 2: Online Exam Management
-                _buildOnlineExamManagementTab(state),
+                _buildHomeworkManagementTab(state, isMobile),
+                _buildOnlineExamManagementTab(state, isMobile),
               ],
             ),
           ),
@@ -230,24 +303,25 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
   // =========================================================================
   // TAB 1: HOMEWORK MANAGEMENT
   // =========================================================================
-  Widget _buildHomeworkManagementTab(AppStateProvider state) {
-    // Filter homework by standard and division
+  Widget _buildHomeworkManagementTab(AppStateProvider state, bool isMobile) {
     final classHomework = state.homeworkList.where((h) {
-      return h.standard == _selectedStd && (h.division == _selectedDiv || h.division.isEmpty);
+      return h.standard == _selectedStd &&
+          (h.division == _selectedDiv || h.division.isEmpty) &&
+          (h.academicYearId.isEmpty || h.academicYearId == state.currentYear.id);
     }).toList();
 
-    final classStudents = state.students.where((s) {
+    final classStudents = state.accessibleStudents.where((s) {
       return s.standard == _selectedStd &&
           s.division == _selectedDiv &&
-          s.academicYearId == state.currentYear.id;
+          s.academicYearId == state.currentYear.id &&
+          !s.isLeftSchool;
     }).toList();
 
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 12 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Action Toolbar
           Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -256,10 +330,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
             children: [
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'इयत्ता $_selectedStd ली (तुकडी $_selectedDiv) गृहपाठ यादी',
+                    'इयत्ता $_selectedStd वी (तुकडी $_selectedDiv) गृहपाठ यादी',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   Chip(
@@ -288,13 +363,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
             ],
           ),
           const SizedBox(height: 16),
-
-          // Homework Cards List
           Expanded(
             child: classHomework.isEmpty
                 ? _buildEmptyState(
                     title: 'या वर्गासाठी सध्या कोणताही स्वाध्याय दिलेला नाही.',
-                    subtitle: 'वर दिलेल्या "+ नवीन स्वाध्याय द्या" बटणावर क्लिक करून नवीन गृहपाठ द्या.',
+                    subtitle: 'वर दिलेल्या "नवीन स्वाध्याय द्या" बटणावर क्लिक करून नवीन गृहपाठ द्या.',
                     icon: Icons.assignment_outlined,
                   )
                 : ListView.builder(
@@ -328,14 +401,19 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
         side: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -352,7 +430,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
@@ -366,8 +443,9 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                     ),
                   ],
                 ),
-                // Action Buttons (View Status, Edit, Delete)
-                Row(
+                Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
@@ -379,7 +457,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       icon: const Icon(Icons.people_outline, size: 16),
                       label: Text('विद्यार्थी स्थिती ($completedCount/$totalStudents)'),
                     ),
-                    const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF475569)),
                       tooltip: 'स्वाध्याय संपादन',
@@ -516,15 +593,18 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
       text: existingHw?.teacherName ?? (state.currentUser?.name ?? 'वर्गशिक्षक'),
     );
 
+    final validStds = state.availableStandards.isNotEmpty
+        ? state.availableStandards
+        : [1, 2, 3, 4, 5, 6, 7, 8];
     int dialogStd = existingHw?.standard ?? _selectedStd;
-    String dialogDiv = existingHw?.division ?? _selectedDiv;
+    if (!validStds.contains(dialogStd)) dialogStd = validStds.first;
 
-    // Available subjects for this standard
-    final curriculumSubjects = CurriculumRepository.getSubjectsForStandard(dialogStd);
+    String dialogDiv = existingHw?.division ?? _selectedDiv;
+    final initSubs = CurriculumRepository.getSubjectsForStandard(dialogStd);
     String selectedSubjectCode = existingHw?.subjectCode ??
-        (curriculumSubjects.isNotEmpty ? curriculumSubjects.first.subjectCode : 'marathi');
+        (initSubs.isNotEmpty ? initSubs.first.subjectCode : 'marathi');
     String selectedSubjectName = existingHw?.subjectName ??
-        (curriculumSubjects.isNotEmpty ? curriculumSubjects.first.subjectName : 'मराठी');
+        (initSubs.isNotEmpty ? initSubs.first.subjectName : 'मराठी');
 
     DateTime dueDate = existingHw?.dueDate ?? DateTime.now().add(const Duration(days: 2));
 
@@ -533,7 +613,20 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
+          final curriculumSubjects = CurriculumRepository.getSubjectsForStandard(dialogStd);
+          if (curriculumSubjects.isNotEmpty &&
+              !curriculumSubjects.any((s) => s.subjectCode == selectedSubjectCode)) {
+            selectedSubjectCode = curriculumSubjects.first.subjectCode;
+            selectedSubjectName = curriculumSubjects.first.subjectName;
+          }
+          final dialogDivs = _divisionsForStandard(state, dialogStd);
+          if (!dialogDivs.contains(dialogDiv)) {
+            dialogDiv = dialogDivs.first;
+          }
+          final maxDialogW = (MediaQuery.of(ctx).size.width - 32).clamp(280.0, 580.0);
+
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
@@ -542,32 +635,36 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                   color: const Color(0xFF2563EB),
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  isEdit ? 'स्वाध्याय संपादन करा' : 'नवीन स्वाध्याय द्या (Assign Homework)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                Expanded(
+                  child: Text(
+                    isEdit ? 'स्वाध्याय संपादन करा' : 'नवीन स्वाध्याय द्या (Assign Homework)',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
                 ),
               ],
             ),
             content: SizedBox(
-              width: 580,
+              width: maxDialogW,
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Standard & Division Row
                     Row(
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<int>(
                             value: dialogStd,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'इयत्ता (Standard)',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: state.availableStandards.map((std) {
-                              return DropdownMenuItem(value: std, child: Text('इयत्ता $std ली'));
+                            items: validStds.map((std) {
+                              return DropdownMenuItem(value: std, child: Text('इयत्ता $std वी'));
                             }).toList(),
                             onChanged: (val) {
                               if (val != null) {
@@ -586,15 +683,14 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                         const SizedBox(width: 12),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: state.availableDivisions.contains(dialogDiv)
-                                ? dialogDiv
-                                : (state.availableDivisions.isNotEmpty ? state.availableDivisions.first : '1'),
+                            value: dialogDiv,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'तुकडी (Division)',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: state.availableDivisions.map((div) {
+                            items: dialogDivs.map((div) {
                               return DropdownMenuItem(value: div, child: Text('तुकडी $div'));
                             }).toList(),
                             onChanged: (val) {
@@ -607,10 +703,9 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Subject Selector
                     DropdownButtonFormField<String>(
-                      value: selectedSubjectCode,
+                      value: curriculumSubjects.isNotEmpty ? selectedSubjectCode : null,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'विषय (Subject)',
                         border: OutlineInputBorder(),
@@ -619,7 +714,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       items: curriculumSubjects.map((sub) {
                         return DropdownMenuItem(
                           value: sub.subjectCode,
-                          child: Text(sub.subjectName),
+                          child: Text(sub.subjectName, overflow: TextOverflow.ellipsis),
                         );
                       }).toList(),
                       onChanged: (val) {
@@ -633,8 +728,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       },
                     ),
                     const SizedBox(height: 12),
-
-                    // Title
                     TextFormField(
                       controller: titleCtrl,
                       decoration: const InputDecoration(
@@ -645,8 +738,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // Description / Questions
                     TextFormField(
                       controller: descCtrl,
                       maxLines: 4,
@@ -657,8 +748,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // Due Date & Teacher Name
                     Row(
                       children: [
                         Expanded(
@@ -745,7 +834,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       content: Text(
                         isEdit
                             ? 'स्वाध्याय अद्यतनित झाला! मोबाइल ॲपवर बदल दिसेल.'
-                            : 'नवीन स्वाध्याय दिला! हा स्वाध्याय विद्यार्थ्यांच्या मोबाइल ॲपवर त्वरित उपलब्ध झाला आहे. 📱',
+                            : 'नवीन स्वाध्याय दिला! हा स्वाध्याय विद्यार्थ्यांच्या मोबाइल ॲपवर त्वरित उपलब्ध झाला आहे.',
                       ),
                       backgroundColor: Colors.green.shade700,
                     ),
@@ -761,7 +850,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      teacherCtrl.dispose();
+    });
   }
 
   // Dialog: View & Toggle Student Completion
@@ -776,8 +869,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
         builder: (ctx, setModalState) {
           final completedCount = classStudents.where((s) => hw.isCompletedBy(s.id)).length;
           final total = classStudents.length;
+          final maxW = (MediaQuery.of(ctx).size.width - 32).clamp(280.0, 520.0);
+          final maxH = (MediaQuery.of(ctx).size.height * 0.65).clamp(240.0, 420.0);
 
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -806,8 +902,8 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
               ],
             ),
             content: SizedBox(
-              width: 520,
-              height: 400,
+              width: maxW,
+              height: maxH,
               child: classStudents.isEmpty
                   ? const Center(child: Text('या वर्गात विद्यार्थी नाहीत.'))
                   : ListView.separated(
@@ -827,7 +923,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                               color: isCompleted ? Colors.green.shade900 : Colors.black87,
                             ),
                           ),
-                          subtitle: Text('हजेरी क्र. ${stu.rollNoSem1} • GR: ${stu.grNo}'),
+                          subtitle: Text('हजेरी क्र. ${stu.getRollNo(state.selectedSemester)} • GR: ${stu.grNo}'),
                           secondary: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
@@ -838,7 +934,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                               ),
                             ),
                             child: Text(
-                              isCompleted ? 'पूर्ण केले ✓' : 'बाकी आहे ⏳',
+                              isCompleted ? 'पूर्ण केले ✓' : 'बाकी आहे',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
@@ -890,15 +986,14 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
   // =========================================================================
   // TAB 2: ONLINE EXAM MANAGEMENT
   // =========================================================================
-  Widget _buildOnlineExamManagementTab(AppStateProvider state) {
+  Widget _buildOnlineExamManagementTab(AppStateProvider state, bool isMobile) {
     final classExams = state.onlineExams.where((e) => e.standard == _selectedStd).toList();
 
     return Padding(
-      padding: const EdgeInsets.all(24),
+      padding: EdgeInsets.all(isMobile ? 12 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Action Toolbar
           Wrap(
             spacing: 12,
             runSpacing: 10,
@@ -907,10 +1002,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
             children: [
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'इयत्ता $_selectedStd ली ऑनलाइन परीक्षा व सराव चाचण्या',
+                    'इयत्ता $_selectedStd वी ऑनलाइन परीक्षा व सराव चाचण्या',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                   Chip(
@@ -935,13 +1031,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
             ],
           ),
           const SizedBox(height: 16),
-
-          // Exams Cards List
           Expanded(
             child: classExams.isEmpty
                 ? _buildEmptyState(
                     title: 'या वर्गासाठी सध्या कोणतीही ऑनलाइन परीक्षा तयार केलेली नाही.',
-                    subtitle: 'वर दिलेल्या "+ नवीन ऑनलाइन परीक्षा तयार करा" बटणावर क्लिक करून वस्तुनिष्ठ चाचणी तयार करा.',
+                    subtitle: 'वर दिलेल्या "नवीन ऑनलाइन परीक्षा तयार करा" बटणावर क्लिक करून वस्तुनिष्ठ चाचणी तयार करा.',
                     icon: Icons.quiz_outlined,
                   )
                 : ListView.builder(
@@ -969,14 +1063,19 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
         side: const BorderSide(color: Color(0xFFE2E8F0)),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -993,7 +1092,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
@@ -1007,8 +1105,9 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                     ),
                   ],
                 ),
-                // Actions
-                Row(
+                Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
@@ -1020,7 +1119,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       icon: const Icon(Icons.leaderboard, size: 16),
                       label: Text('विद्यार्थ्यांचे निकाल (${results.length} निकाल)'),
                     ),
-                    const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF475569)),
                       tooltip: 'परीक्षा संपादन',
@@ -1046,23 +1144,43 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
               style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155), height: 1.4),
             ),
             const Divider(height: 24),
-            Row(
+            Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Icon(Icons.timer_outlined, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 6),
-                Text('कालावधी: ${exam.durationMinutes} मिनिटे', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                const SizedBox(width: 16),
-                Icon(Icons.format_list_numbered, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 6),
-                Text('प्रश्न: ${exam.questions.length}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                const SizedBox(width: 16),
-                Icon(Icons.stars, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 6),
-                Text('एकूण गुण: ${exam.totalMarks}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-                const SizedBox(width: 16),
-                Icon(Icons.check_circle_outline, size: 16, color: Colors.grey.shade600),
-                const SizedBox(width: 6),
-                Text('उत्तीर्ण गुण: ${exam.passingMarks}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.timer_outlined, size: 16, color: Colors.grey.shade600),
+                    const SizedBox(width: 4),
+                    Text('कालावधी: ${exam.durationMinutes} मिनिटे', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.format_list_numbered, size: 16, color: Colors.grey.shade600),
+                    const SizedBox(width: 4),
+                    Text('प्रश्न: ${exam.questions.length}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.stars, size: 16, color: Colors.grey.shade600),
+                    const SizedBox(width: 4),
+                    Text('एकूण गुण: ${exam.totalMarks}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.check_circle_outline, size: 16, color: Colors.grey.shade600),
+                    const SizedBox(width: 4),
+                    Text('उत्तीर्ण गुण: ${exam.passingMarks}', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                  ],
+                ),
               ],
             ),
           ],
@@ -1079,14 +1197,18 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
     final durationCtrl = TextEditingController(text: '${existingExam?.durationMinutes ?? 15}');
     final passingCtrl = TextEditingController(text: '${existingExam?.passingMarks ?? 4}');
 
+    final validStds = state.availableStandards.isNotEmpty
+        ? state.availableStandards
+        : [1, 2, 3, 4, 5, 6, 7, 8];
     int dialogStd = existingExam?.standard ?? _selectedStd;
-    final curriculumSubjects = CurriculumRepository.getSubjectsForStandard(dialogStd);
-    String selectedSubjectCode = existingExam?.subjectCode ??
-        (curriculumSubjects.isNotEmpty ? curriculumSubjects.first.subjectCode : 'marathi');
-    String selectedSubjectName = existingExam?.subjectName ??
-        (curriculumSubjects.isNotEmpty ? curriculumSubjects.first.subjectName : 'मराठी');
+    if (!validStds.contains(dialogStd)) dialogStd = validStds.first;
 
-    // Questions List editable in dialog
+    final initSubs = CurriculumRepository.getSubjectsForStandard(dialogStd);
+    String selectedSubjectCode = existingExam?.subjectCode ??
+        (initSubs.isNotEmpty ? initSubs.first.subjectCode : 'marathi');
+    String selectedSubjectName = existingExam?.subjectName ??
+        (initSubs.isNotEmpty ? initSubs.first.subjectName : 'मराठी');
+
     List<ExamQuestionModel> questions = existingExam != null
         ? List<ExamQuestionModel>.from(existingExam.questions)
         : [
@@ -1105,40 +1227,53 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
+          final curriculumSubjects = CurriculumRepository.getSubjectsForStandard(dialogStd);
+          if (curriculumSubjects.isNotEmpty &&
+              !curriculumSubjects.any((s) => s.subjectCode == selectedSubjectCode)) {
+            selectedSubjectCode = curriculumSubjects.first.subjectCode;
+            selectedSubjectName = curriculumSubjects.first.subjectName;
+          }
           final totalMarks = questions.fold<int>(0, (sum, q) => sum + q.marks);
+          final maxDialogW = (MediaQuery.of(ctx).size.width - 32).clamp(280.0, 750.0);
+          final maxDialogH = (MediaQuery.of(ctx).size.height * 0.72).clamp(320.0, 560.0);
 
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               children: [
                 Icon(isEdit ? Icons.edit : Icons.quiz, color: const Color(0xFF7C3AED)),
                 const SizedBox(width: 10),
-                Text(
-                  isEdit ? 'ऑनलाइन परीक्षा संपादन' : 'नवीन ऑनलाइन परीक्षा तयार करा (Create Online Exam)',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                Expanded(
+                  child: Text(
+                    isEdit ? 'ऑनलाइन परीक्षा संपादन' : 'नवीन ऑनलाइन परीक्षा तयार करा (Create Online Exam)',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
                 ),
               ],
             ),
             content: SizedBox(
-              width: 750,
-              height: 550,
+              width: maxDialogW,
+              height: maxDialogH,
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Class & Subject Row
                     Row(
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<int>(
                             value: dialogStd,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'इयत्ता (Class)',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: state.availableStandards.map((std) {
-                              return DropdownMenuItem(value: std, child: Text('इयत्ता $std ली'));
+                            items: validStds.map((std) {
+                              return DropdownMenuItem(value: std, child: Text('इयत्ता $std वी'));
                             }).toList(),
                             onChanged: (val) {
                               if (val != null) {
@@ -1157,14 +1292,18 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                         const SizedBox(width: 12),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: selectedSubjectCode,
+                            value: curriculumSubjects.isNotEmpty ? selectedSubjectCode : null,
+                            isExpanded: true,
                             decoration: const InputDecoration(
                               labelText: 'विषय (Subject)',
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
                             items: curriculumSubjects.map((sub) {
-                              return DropdownMenuItem(value: sub.subjectCode, child: Text(sub.subjectName));
+                              return DropdownMenuItem(
+                                value: sub.subjectCode,
+                                child: Text(sub.subjectName, overflow: TextOverflow.ellipsis),
+                              );
                             }).toList(),
                             onChanged: (val) {
                               if (val != null) {
@@ -1180,8 +1319,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Exam Title
                     TextFormField(
                       controller: titleCtrl,
                       decoration: const InputDecoration(
@@ -1192,8 +1329,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // Description
                     TextFormField(
                       controller: descCtrl,
                       decoration: const InputDecoration(
@@ -1204,8 +1339,6 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ),
                     ),
                     const SizedBox(height: 12),
-
-                    // Duration and Passing Marks
                     Row(
                       children: [
                         Expanded(
@@ -1235,18 +1368,20 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       ],
                     ),
                     const Divider(height: 28),
-
-                    // Questions Builder Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             const Text(
                               'प्रश्न संच (Questions Builder):',
                               style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                             ),
-                            const SizedBox(width: 8),
                             Chip(
                               label: Text('${questions.length} प्रश्न • एकूण गुण: $totalMarks'),
                               backgroundColor: Colors.purple.shade50,
@@ -1270,16 +1405,15 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                             });
                           },
                           icon: const Icon(Icons.add, color: Colors.white, size: 16),
-                          label: const Text('+ प्रश्न जोडा', style: TextStyle(color: Colors.white)),
+                          label: const Text('प्रश्न जोडा', style: TextStyle(color: Colors.white)),
                         ),
                       ],
                     ),
                     const SizedBox(height: 12),
-
-                    // Questions List
                     ...List.generate(questions.length, (qIdx) {
                       final q = questions[qIdx];
                       return Container(
+                        key: ValueKey('exam_q_${q.id}'),
                         margin: const EdgeInsets.only(bottom: 16),
                         padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
@@ -1358,7 +1492,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                                       },
                                     ),
                                     Text(
-                                      '${String.fromCharCode(65 + optIdx)}:', // A, B, C, D
+                                      '${String.fromCharCode(65 + optIdx)}:',
                                       style: const TextStyle(fontWeight: FontWeight.bold),
                                     ),
                                     const SizedBox(width: 8),
@@ -1434,8 +1568,13 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                     );
                     return;
                   }
+                  if (questions.isEmpty) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('किमान १ प्रश्न आवश्यक आहे.')),
+                    );
+                    return;
+                  }
 
-                  // Verify questions have text
                   for (int i = 0; i < questions.length; i++) {
                     if (questions[i].question.trim().isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -1443,6 +1582,34 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       );
                       return;
                     }
+                    final validAnswer = questions[i].correctOptionIndex >= 0 &&
+                        questions[i].correctOptionIndex < questions[i].options.length &&
+                        questions[i].options[questions[i].correctOptionIndex].trim().isNotEmpty;
+                    final nonEmptyOpts = questions[i].options.where((o) => o.trim().isNotEmpty).length;
+                    if (nonEmptyOpts < 2 || !validAnswer) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('प्रश्न ${i + 1} मध्ये किमान २ पर्याय व योग्य उत्तर भरणे आवश्यक आहे.'),
+                        ),
+                      );
+                      return;
+                    }
+                  }
+
+                  final duration = int.tryParse(durationCtrl.text.trim()) ?? 0;
+                  if (duration <= 0) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('कृपया वैध वेळ (मिनिटे > 0) प्रविष्ट करा.')),
+                    );
+                    return;
+                  }
+
+                  final rawPassing = int.tryParse(passingCtrl.text.trim()) ?? (totalMarks * 0.35).ceil();
+                  if (rawPassing < 0 || rawPassing > totalMarks) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('उत्तीर्ण गुण 0 ते $totalMarks च्या दरम्यान असावेत.')),
+                    );
+                    return;
                   }
 
                   final exam = OnlineExamModel(
@@ -1452,8 +1619,8 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                     subjectName: selectedSubjectName,
                     title: title,
                     description: descCtrl.text.trim(),
-                    durationMinutes: int.tryParse(durationCtrl.text.trim()) ?? 15,
-                    passingMarks: int.tryParse(passingCtrl.text.trim()) ?? (totalMarks * 0.35).ceil(),
+                    durationMinutes: duration,
+                    passingMarks: rawPassing,
                     totalMarks: totalMarks,
                     questions: questions,
                   );
@@ -1466,7 +1633,7 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       content: Text(
                         isEdit
                             ? 'परीक्षा अद्यतनित झाली!'
-                            : 'नवीन ऑनलाइन परीक्षा तयार झाली! ही परीक्षा विद्यार्थ्यांच्या मोबाइल ॲपवर त्वरित उपलब्ध झाली आहे. 📱',
+                            : 'नवीन ऑनलाइन परीक्षा तयार झाली! ही परीक्षा विद्यार्थ्यांच्या मोबाइल ॲपवर त्वरित उपलब्ध झाली आहे.',
                       ),
                       backgroundColor: Colors.green.shade700,
                     ),
@@ -1482,7 +1649,12 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      titleCtrl.dispose();
+      descCtrl.dispose();
+      durationCtrl.dispose();
+      passingCtrl.dispose();
+    });
   }
 
   // Dialog: View All Student Results for an Exam
@@ -1496,8 +1668,11 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
           final liveResults = state.getResultsForExam(exam.id);
+          final maxW = (MediaQuery.of(ctx).size.width - 32).clamp(280.0, 820.0);
+          final maxH = (MediaQuery.of(ctx).size.height * 0.65).clamp(260.0, 480.0);
 
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             title: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1508,7 +1683,9 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                     children: [
                       Text(
                         '${exam.title} - निकालपत्रक',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                       ),
                       Text(
                         'इयत्ता ${exam.standard} वी • ${exam.subjectName} • एकूण गुण: ${exam.totalMarks} • एकूण सबमिशन: ${liveResults.length}',
@@ -1521,8 +1698,8 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
               ],
             ),
             content: SizedBox(
-              width: 820,
-              height: 480,
+              width: maxW,
+              height: maxH,
               child: liveResults.isEmpty
                   ? _buildEmptyState(
                       title: 'अद्याप कोणत्याही विद्यार्थ्याने ही परीक्षा दिलेली नाही.',
@@ -1530,77 +1707,81 @@ class _HomeworkExamManagementScreenState extends State<HomeworkExamManagementScr
                       icon: Icons.hourglass_empty,
                     )
                   : SingleChildScrollView(
-                      child: DataTable(
-                        headingRowColor: MaterialStateProperty.all(Colors.purple.shade50),
-                        columns: const [
-                          DataColumn(label: Text('विद्यार्थ्याचे नाव', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('वर्ग व तुकडी', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('मिळालेले गुण', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('टक्केवारी', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('श्रेणी', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('निकाल', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('दिनांक व वेळ', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('क्रिया', style: TextStyle(fontWeight: FontWeight.bold))),
-                        ],
-                        rows: liveResults.map((res) {
-                          return DataRow(
-                            cells: [
-                              DataCell(Text(res.studentName, style: const TextStyle(fontWeight: FontWeight.w600))),
-                              DataCell(Text('इ. ${res.standard} (${res.division})')),
-                              DataCell(
-                                Text(
-                                  '${res.score} / ${res.totalMarks}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: res.isPassed ? Colors.green.shade800 : Colors.red.shade800,
-                                  ),
-                                ),
-                              ),
-                              DataCell(Text('${res.percentage.toStringAsFixed(1)}%')),
-                              DataCell(
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: res.isPassed ? Colors.green.shade50 : Colors.red.shade50,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Text(
-                                    res.grade,
+                      scrollDirection: Axis.vertical,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: DataTable(
+                          headingRowColor: WidgetStateProperty.all(Colors.purple.shade50),
+                          columns: const [
+                            DataColumn(label: Text('विद्यार्थ्याचे नाव', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('वर्ग व तुकडी', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('मिळालेले गुण', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('टक्केवारी', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('श्रेणी', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('निकाल', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('दिनांक व वेळ', style: TextStyle(fontWeight: FontWeight.bold))),
+                            DataColumn(label: Text('क्रिया', style: TextStyle(fontWeight: FontWeight.bold))),
+                          ],
+                          rows: liveResults.map((res) {
+                            return DataRow(
+                              cells: [
+                                DataCell(Text(res.studentName, style: const TextStyle(fontWeight: FontWeight.w600))),
+                                DataCell(Text('इ. ${res.standard} (${res.division})')),
+                                DataCell(
+                                  Text(
+                                    '${res.score} / ${res.totalMarks}',
                                     style: TextStyle(
                                       fontWeight: FontWeight.bold,
-                                      color: res.isPassed ? Colors.green.shade900 : Colors.red.shade900,
+                                      color: res.isPassed ? Colors.green.shade800 : Colors.red.shade800,
                                     ),
                                   ),
                                 ),
-                              ),
-                              DataCell(
-                                Text(
-                                  res.isPassed ? 'उत्तीर्ण ✓' : 'अनुत्तीर्ण',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: res.isPassed ? Colors.green : Colors.red,
+                                DataCell(Text('${res.percentage.toStringAsFixed(1)}%')),
+                                DataCell(
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: res.isPassed ? Colors.green.shade50 : Colors.red.shade50,
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      res.grade,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: res.isPassed ? Colors.green.shade900 : Colors.red.shade900,
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
-                              DataCell(
-                                Text(
-                                  '${res.submittedAt.day}/${res.submittedAt.month} ${res.submittedAt.hour}:${res.submittedAt.minute.toString().padLeft(2, '0')}',
-                                  style: const TextStyle(fontSize: 11),
+                                DataCell(
+                                  Text(
+                                    res.isPassed ? 'उत्तीर्ण ✓' : 'अनुत्तीर्ण',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: res.isPassed ? Colors.green : Colors.red,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              DataCell(
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                                  tooltip: 'विद्यार्थ्याला पुन्हा परीक्षा देण्याची संधी द्या (Reset)',
-                                  onPressed: () async {
-                                    await state.deleteExamResult(res.id);
-                                    setModalState(() {});
-                                  },
+                                DataCell(
+                                  Text(
+                                    '${res.submittedAt.day}/${res.submittedAt.month} ${res.submittedAt.hour}:${res.submittedAt.minute.toString().padLeft(2, '0')}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          );
-                        }).toList(),
+                                DataCell(
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                                    tooltip: 'विद्यार्थ्याला पुन्हा परीक्षा देण्याची संधी द्या (Reset)',
+                                    onPressed: () async {
+                                      await state.deleteExamResult(res.id);
+                                      setModalState(() {});
+                                    },
+                                  ),
+                                ),
+                              ],
+                            );
+                          }).toList(),
+                        ),
                       ),
                     ),
             ),

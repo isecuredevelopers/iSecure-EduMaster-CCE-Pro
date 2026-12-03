@@ -163,9 +163,9 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.pump(const Duration(seconds: 4));
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
-  testWidgets('LoginScreen dynamic role selection and validation test', (tester) async {
+  testWidgets('LoginScreen logs users directly into assigned role without role selection', (tester) async {
     tester.binding.window.physicalSizeTestValue = const Size(1920, 1080);
     tester.binding.window.devicePixelRatioTestValue = 1.0;
     addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
@@ -184,32 +184,112 @@ void main() {
     final textFields = find.byType(TextFormField);
     expect(textFields, findsNWidgets(2));
 
-    // Initially role selection is hidden (CrossFadeState.showFirst)
-    final crossFade = tester.widget<AnimatedCrossFade>(find.byType(AnimatedCrossFade));
-    expect(crossFade.crossFadeState, equals(CrossFadeState.showFirst));
+    // Username field must not show hint or keyboard/autofill suggestions
+    final usernameField = tester.widget<TextField>(find.byType(TextField).first);
+    expect(usernameField.enableSuggestions, isFalse);
+    expect(usernameField.autocorrect, isFalse);
+    expect(usernameField.enableIMEPersonalizedLearning, isFalse);
+    expect(usernameField.autofillHints, isNull);
+    expect(find.textContaining('isecure, superadmin'), findsNothing);
+    expect(find.text('आपले वापरकर्ता नाव प्रविष्ट करा'), findsOneWidget);
 
-    // Enter username only -> still hidden
+    // Role selector should never appear before or after typing credentials
+    expect(find.byType(AnimatedCrossFade), findsNothing);
+    expect(find.text('भूमिका निवडा (Select Login Role):'), findsNothing);
+
     await tester.enterText(textFields.at(0), 'teacher1');
     await tester.pump();
-    final crossFade2 = tester.widget<AnimatedCrossFade>(find.byType(AnimatedCrossFade));
-    expect(crossFade2.crossFadeState, equals(CrossFadeState.showFirst));
-
-    // Enter password -> now becomes visible!
     await tester.enterText(textFields.at(1), '123');
     await tester.pumpAndSettle();
-    final crossFade3 = tester.widget<AnimatedCrossFade>(find.byType(AnimatedCrossFade));
-    expect(crossFade3.crossFadeState, equals(CrossFadeState.showSecond));
-    expect(find.text('भूमिका निवडा (Select Login Role):'), findsOneWidget);
 
-    // Verify all 5 roles are listed
-    expect(find.text('Vargshikshak (वर्गशिक्षक)'), findsOneWidget);
-    expect(find.text('Mukhyadhyapak (मुख्याध्यापक)'), findsOneWidget);
-    expect(find.text('Shipai (शिपाई)'), findsOneWidget);
-    expect(find.text('Admin (प्रशासक)'), findsOneWidget);
-    expect(find.text('Superadmin (सुपर ॲडमीन)'), findsOneWidget);
+    expect(find.byType(AnimatedCrossFade), findsNothing);
+    expect(find.text('भूमिका निवडा (Select Login Role):'), findsNothing);
+    expect(find.text('Vargshikshak (वर्गशिक्षक)'), findsNothing);
+    expect(find.text('Mukhyadhyapak (मुख्याध्यापक)'), findsNothing);
+    expect(find.text('Shipai (शिपाई)'), findsNothing);
+    expect(find.text('Admin (प्रशासक)'), findsNothing);
+    expect(find.text('Superadmin (सुपर ॲडमीन)'), findsNothing);
+
+    // Log in as teacher1 -> automatically enters as Teacher with assigned class rights
+    await tester.tap(find.text('लॉगिन करा (Sign In)'));
+    await tester.pumpAndSettle();
+    expect(provider.isLoggedIn, isTrue);
+    expect(provider.currentUser?.username, equals('teacher1'));
+    expect(provider.currentUser?.isTeacher, isTrue);
+    expect(provider.currentUser?.isAdmin, isFalse);
+    expect(provider.availableStandards, equals([1]));
+    expect(provider.availableDivisions, equals(['1']));
+
+    // Log out and log in as admin -> automatically enters as Admin with all classes
+    await provider.logout();
+    await tester.pumpAndSettle();
+    await tester.enterText(textFields.at(0), 'admin');
+    await tester.enterText(textFields.at(1), 'admin');
+    await tester.tap(find.text('लॉगिन करा (Sign In)'));
+    await tester.pumpAndSettle();
+    expect(provider.isLoggedIn, isTrue);
+    expect(provider.currentUser?.username, equals('admin'));
+    expect(provider.currentUser?.isAdmin, isTrue);
+    expect(provider.availableStandards, equals([1, 2, 3, 4, 5, 6, 7, 8]));
+
+    // Provision role accounts and verify each signs directly into its configured role
+    await provider.saveUser(UserModel(
+      id: 'usr_test_hm',
+      name: 'Test HM',
+      username: 'hm_test',
+      password: '123',
+      role: 'headmaster',
+    ));
+    await provider.saveUser(UserModel(
+      id: 'usr_test_peon',
+      name: 'Test Peon',
+      username: 'peon_test',
+      password: '123',
+      role: 'peon',
+    ));
+    await provider.saveUser(UserModel(
+      id: 'usr_test_student',
+      name: 'Test Student',
+      username: 'stud_test',
+      password: '123',
+      role: 'student',
+    ));
+
+    await provider.logout();
+    await tester.pumpAndSettle();
+    await tester.enterText(textFields.at(0), 'peon_test');
+    await tester.enterText(textFields.at(1), '123');
+    await tester.tap(find.text('लॉगिन करा (Sign In)'));
+    await tester.pumpAndSettle();
+    expect(provider.isLoggedIn, isTrue);
+    expect(provider.currentUser?.isPeon, isTrue);
+    expect(provider.currentUser?.isAdmin, isFalse);
+
+    await provider.logout();
+    await tester.pumpAndSettle();
+    await tester.enterText(textFields.at(0), 'hm_test');
+    await tester.enterText(textFields.at(1), '123');
+    await tester.tap(find.text('लॉगिन करा (Sign In)'));
+    await tester.pumpAndSettle();
+    expect(provider.isLoggedIn, isTrue);
+    expect(provider.currentUser?.isHeadmaster, isTrue);
+    expect(provider.currentUser?.isAdmin, isTrue);
+
+    // Student credentials on Windows are blocked even without a role selector
+    await provider.logout();
+    await tester.pumpAndSettle();
+    await tester.enterText(textFields.at(0), 'stud_test');
+    await tester.enterText(textFields.at(1), '123');
+    await tester.tap(find.text('लॉगिन करा (Sign In)'));
+    await tester.pumpAndSettle();
+    expect(provider.isLoggedIn, isFalse);
+    expect(
+      find.text('विद्यार्थी लॉगिन फक्त Android ॲपवर उपलब्ध आहे. कृपया शिक्षक किंवा कर्मचारी खाते वापरा.'),
+      findsOneWidget,
+    );
 
     await tester.pump(const Duration(seconds: 4));
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets('TeacherAllocationScreen dialog renders cleanly with zero overflow on narrow screen', (tester) async {
     tester.binding.window.physicalSizeTestValue = const Size(700, 550);

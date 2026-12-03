@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/localization/app_translations.dart';
 import '../../core/services/marathi_date_formatter.dart';
 import '../../providers/app_state_provider.dart';
 import '../../data/models/student_model.dart';
@@ -20,15 +21,70 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
   String _searchQuery = '';
   String _selectedGenderFilter = 'ALL';
 
+  String _tr(String lang, String mr, String en, String hi) {
+    if (lang == AppTranslations.english) return en;
+    if (lang == AppTranslations.hindi) return hi;
+    return mr;
+  }
+
+  String _classDisplay(int std, String lang) {
+    if (lang == AppTranslations.marathi) {
+      return MarathiDateFormatter.classToMarathi(std);
+    }
+    return AppTranslations.classChipLabel(std, lang);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
+    final lang = state.currentLanguage;
+    final currentUser = state.currentUser;
+    final isStudent = currentUser?.isStudent ?? false;
+    final isPeon = currentUser?.isPeon ?? false;
+    final isMobile = MediaQuery.of(context).size.width < 720;
+
+    if (isStudent || isPeon) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: Text(context.tr('nav_students'), overflow: TextOverflow.ellipsis),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                const SizedBox(height: 12),
+                Text(
+                  _tr(
+                    lang,
+                    'विद्यार्थी यादीमध्ये प्रवेश प्रतिबंधित आहे.',
+                    'Access to the student directory is restricted for this role.',
+                    'विद्यार्थी सूची अनुभाग इस भूमिका के लिए प्रतिबंधित है।',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final scopedYearStudents = state.getCurrentYearStudents(scoped: true);
+    final canAddInSelectedClass = state.canEditStudentRecord(state.selectedStd, state.selectedDiv);
+
     final students = state.filteredStudents.where((s) {
       final sName = s.studentNameMr.toLowerCase();
+      final sNameEn = s.studentNameEn.toLowerCase();
       final q = _searchQuery.trim().toLowerCase();
       final matchesSearch = q.isEmpty ||
           sName.contains(q) ||
-          s.grNo.contains(q) ||
+          sNameEn.contains(q) ||
+          s.grNo.toLowerCase().contains(q) ||
           s.getRollNo(state.selectedSemester).toString().contains(q);
       final matchesGender = _selectedGenderFilter == 'ALL' || s.gender == _selectedGenderFilter;
       return matchesSearch && matchesGender;
@@ -38,82 +94,91 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(
-          'विद्यार्थी यादी: ${MarathiDateFormatter.classToMarathi(state.selectedStd)} तुकडी ${state.selectedDiv} (सत्र ${state.selectedSemester})',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          context.trParams('students_list_header', {
+            'std': _classDisplay(state.selectedStd, lang),
+            'div': state.selectedDiv,
+            'sem': '${state.selectedSemester}',
+          }),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const StudentFormScreen()),
-                );
-              },
-              icon: const Icon(Icons.person_add_alt_1, size: 18),
-              label: const Text('नवीन प्रवेश नोंदणी (New Admission)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0D6EFD),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          if (canAddInSelectedClass)
+            Padding(
+              padding: EdgeInsets.only(right: isMobile ? 10 : 20),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const StudentFormScreen()),
+                  );
+                },
+                icon: const Icon(Icons.person_add_alt_1, size: 18),
+                label: Text(isMobile ? context.tr('add_btn') : context.tr('new_admission_btn')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0D6EFD),
+                  padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 18, vertical: 10),
+                ),
               ),
-            ),
-          )
+            )
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.all(isMobile ? 12 : 24),
         child: Column(
           children: [
-            // Standard / Class Quick Switcher Row
+            // Standard / Class Quick Switcher
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              width: double.infinity,
+              padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 16, vertical: 12),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
-              child: Row(
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  const Icon(Icons.filter_list, size: 20, color: Color(0xFF0D6EFD)),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'इयत्ता निवडा:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: state.availableStandards.map((std) {
-                          final isSelected = state.selectedStd == std;
-                          final count = state.students
-                              .where((s) => s.standard == std && s.academicYearId == state.currentYear.id)
-                              .length;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text('${MarathiDateFormatter.classToMarathi(std)} ($count)'),
-                              selected: isSelected,
-                              selectedColor: const Color(0xFF0D6EFD),
-                              labelStyle: TextStyle(
-                                color: isSelected ? Colors.white : AppColors.textPrimary,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                fontSize: 12,
-                              ),
-                              onSelected: (selected) {
-                                if (selected) {
-                                  state.setStandard(std);
-                                }
-                              },
-                            ),
-                          );
-                        }).toList(),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.filter_list, size: 20, color: Color(0xFF0D6EFD)),
+                      const SizedBox(width: 8),
+                      Text(
+                        context.tr('select_class_filter'),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
                       ),
+                    ],
+                  ),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: state.availableStandards.map((std) {
+                        final isSelected = state.selectedStd == std;
+                        final count = scopedYearStudents.where((s) => s.standard == std).length;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text('${_classDisplay(std, lang)} ($count)'),
+                            selected: isSelected,
+                            selectedColor: const Color(0xFF0D6EFD),
+                            labelStyle: TextStyle(
+                              color: isSelected ? Colors.white : AppColors.textPrimary,
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              fontSize: 12,
+                            ),
+                            onSelected: (selected) {
+                              if (selected) {
+                                state.setStandard(std);
+                              }
+                            },
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  // Division Selector
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     decoration: BoxDecoration(
@@ -128,7 +193,10 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                         items: state.availableDivisions.map((div) {
                           return DropdownMenuItem(
                             value: div,
-                            child: Text('तुकडी $div', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                            child: Text(
+                              context.trParams('division_label', {'div': div}),
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                            ),
                           );
                         }).toList(),
                         onChanged: (val) {
@@ -144,75 +212,103 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
 
             // Search & Gender Filter Toolbar
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(isMobile ? 12 : 16),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: AppColors.border),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      decoration: const InputDecoration(
-                        hintText: 'विद्यार्थ्याचे नाव, हजेरी क्र. किंवा जनरल रजि. क्र. (GR No.) शोधा...',
-                        prefixIcon: Icon(Icons.search),
-                        isDense: true,
-                      ),
-                      onChanged: (val) {
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final stack = constraints.maxWidth < 680;
+                  final searchField = TextField(
+                    decoration: InputDecoration(
+                      hintText: context.tr('search_students_hint'),
+                      prefixIcon: const Icon(Icons.search),
+                      isDense: true,
+                    ),
+                    onChanged: (val) {
+                      setState(() {
+                        _searchQuery = val;
+                      });
+                    },
+                  );
+                  final genderSeg = SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<String>(
+                      segments: [
+                        ButtonSegment(value: 'ALL', label: Text(context.tr('gender_all'))),
+                        ButtonSegment(value: 'M', label: Text(context.tr('gender_boys'))),
+                        ButtonSegment(value: 'F', label: Text(context.tr('gender_girls'))),
+                      ],
+                      selected: {_selectedGenderFilter},
+                      onSelectionChanged: (set) {
                         setState(() {
-                          _searchQuery = val;
+                          _selectedGenderFilter = set.first;
                         });
                       },
                     ),
-                  ),
-                  const SizedBox(width: 16),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'ALL', label: Text('सर्व')),
-                      ButtonSegment(value: 'M', label: Text('मुले')),
-                      ButtonSegment(value: 'F', label: Text('मुली')),
+                  );
+
+                  if (stack) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        searchField,
+                        const SizedBox(height: 10),
+                        Align(alignment: Alignment.centerLeft, child: genderSeg),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: searchField),
+                      const SizedBox(width: 16),
+                      genderSeg,
                     ],
-                    selected: {_selectedGenderFilter},
-                    onSelectionChanged: (set) {
-                      setState(() {
-                        _selectedGenderFilter = set.first;
-                      });
-                    },
-                  ),
-                ],
+                  );
+                },
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
             // Students Data Table
             Expanded(
               child: Card(
                 child: students.isEmpty
                     ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.people_outline, size: 56, color: AppColors.textMuted),
-                            const SizedBox(height: 12),
-                            Text(
-                              '${MarathiDateFormatter.classToMarathi(state.selectedStd)} तुकडी ${state.selectedDiv} मध्ये विद्यार्थी आढळले नाहीत.',
-                              style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
-                            ),
-                            const SizedBox(height: 12),
-                            ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(builder: (_) => const StudentFormScreen()),
-                                );
-                              },
-                              icon: const Icon(Icons.add),
-                              label: const Text('नवीन विद्यार्थी प्रवेश करा (Add Admission)'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0D6EFD),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.people_outline, size: 56, color: AppColors.textMuted),
+                              const SizedBox(height: 12),
+                              Text(
+                                context.trParams('no_students_in_class', {
+                                  'std': _classDisplay(state.selectedStd, lang),
+                                  'div': state.selectedDiv,
+                                }),
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
                               ),
-                            ),
-                          ],
+                              if (canAddInSelectedClass) ...[
+                                const SizedBox(height: 12),
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(builder: (_) => const StudentFormScreen()),
+                                    );
+                                  },
+                                  icon: const Icon(Icons.add),
+                                  label: Text(context.tr('add_admission_btn')),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF0D6EFD),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       )
                     : ClipRRect(
@@ -222,19 +318,20 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                           child: SingleChildScrollView(
                             scrollDirection: Axis.horizontal,
                             child: DataTable(
-                              headingRowColor: MaterialStateProperty.all(const Color(0xFFF1F5F9)),
-                              dataRowHeight: 56,
-                              columns: const [
-                                DataColumn(label: Text('हजेरी क्र.', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('जनरल रजि. (GR)', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('विद्यार्थ्याचे पूर्ण नाव (मराठीत)', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('वडिलांचे नाव', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('आईचे नाव', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('वर्ग (तुकडी)', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('लिंग', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('जात / प्रवर्ग', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('जन्मतारीख', style: TextStyle(fontWeight: FontWeight.bold))),
-                                DataColumn(label: Text('कृती (Actions)', style: TextStyle(fontWeight: FontWeight.bold))),
+                              headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                              dataRowMinHeight: 52,
+                              dataRowMaxHeight: 60,
+                              columns: [
+                                DataColumn(label: Text(context.tr('col_roll_no'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_gr_no'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_student_name'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_father_name'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_mother_name'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_class_div'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_gender'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_caste_cat'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_dob'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                                DataColumn(label: Text(context.tr('col_actions'), style: const TextStyle(fontWeight: FontWeight.bold))),
                               ],
                               rows: students.map((stu) {
                                 final rollNo = stu.getRollNo(state.selectedSemester);
@@ -244,6 +341,10 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                                 final casteDisplay = casteVal.isNotEmpty
                                     ? (catVal.isNotEmpty ? '$casteVal ($catVal)' : casteVal)
                                     : (catVal.isNotEmpty ? catVal : '-');
+                                final stuName = lang == AppTranslations.english && stu.studentNameEn.trim().isNotEmpty
+                                    ? stu.studentNameEn
+                                    : stu.studentNameMr;
+                                final rowCanEdit = state.canEditStudentRecord(stu.standard, stu.division);
 
                                 return DataRow(
                                   cells: [
@@ -263,7 +364,7 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                                     DataCell(Text(stu.grNo, style: const TextStyle(fontWeight: FontWeight.bold))),
                                     DataCell(
                                       Text(
-                                        stu.studentNameMr,
+                                        stuName,
                                         style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                                       ),
                                     ),
@@ -278,7 +379,7 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                                           border: Border.all(color: const Color(0xFFBFDBFE)),
                                         ),
                                         child: Text(
-                                          '${MarathiDateFormatter.classToMarathi(stu.standard)} (${stu.division})',
+                                          '${_classDisplay(stu.standard, lang)} (${stu.division})',
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.bold,
@@ -295,7 +396,9 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                                           borderRadius: BorderRadius.circular(4),
                                         ),
                                         child: Text(
-                                          stu.genderTextMr,
+                                          stu.gender == 'F'
+                                              ? context.tr('gender_female')
+                                              : context.tr('gender_male'),
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,
@@ -321,7 +424,7 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                                         children: [
                                           IconButton(
                                             icon: const Icon(Icons.description_outlined, size: 18, color: Color(0xFFD32F2F)),
-                                            tooltip: 'शाळा सोडल्याचा दाखला (LC)',
+                                            tooltip: context.tr('tooltip_lc'),
                                             onPressed: () {
                                               Navigator.of(context).push(
                                                 MaterialPageRoute(builder: (_) => LeavingCertificateScreen(initialStudent: stu)),
@@ -330,29 +433,31 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
                                           ),
                                           IconButton(
                                             icon: const Icon(Icons.menu_book_outlined, size: 18, color: Color(0xFFB45309)),
-                                            tooltip: 'रजिस्टर नं. १ चा उतारा (GR Extract)',
+                                            tooltip: context.tr('tooltip_gr'),
                                             onPressed: () {
                                               Navigator.of(context).push(
                                                 MaterialPageRoute(builder: (_) => GeneralRegisterExtractScreen(initialStudent: stu)),
                                               );
                                             },
                                           ),
-                                          IconButton(
-                                            icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF0D6EFD)),
-                                            tooltip: 'संपादित करा (Edit)',
-                                            onPressed: () {
-                                              Navigator.of(context).push(
-                                                MaterialPageRoute(builder: (_) => StudentFormScreen(studentToEdit: stu)),
-                                              );
-                                            },
-                                          ),
-                                          IconButton(
-                                            icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.gradeD),
-                                            tooltip: 'हटवा (Delete)',
-                                            onPressed: () {
-                                              _confirmDelete(context, stu);
-                                            },
-                                          ),
+                                          if (rowCanEdit) ...[
+                                            IconButton(
+                                              icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF0D6EFD)),
+                                              tooltip: context.tr('tooltip_edit'),
+                                              onPressed: () {
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute(builder: (_) => StudentFormScreen(studentToEdit: stu)),
+                                                );
+                                              },
+                                            ),
+                                            IconButton(
+                                              icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.gradeD),
+                                              tooltip: context.tr('delete'),
+                                              onPressed: () {
+                                                _confirmDelete(context, stu, rollNo, lang);
+                                              },
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     ),
@@ -371,21 +476,34 @@ class _StudentsListScreenState extends State<StudentsListScreen> {
     );
   }
 
-  void _confirmDelete(BuildContext context, StudentModel student) {
+  void _confirmDelete(BuildContext context, StudentModel student, int rollNo, String lang) {
+    final name = lang == AppTranslations.english && student.studentNameEn.trim().isNotEmpty
+        ? student.studentNameEn
+        : student.studentNameMr;
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('विद्यार्थी हटवा?'),
-        content: Text('${student.studentNameMr} (हजेरी क्र. ${student.rollNoSem1}) या विद्यार्थ्याची सर्व माहिती हटवायची आहे का?'),
+        title: Text(_tr(lang, 'विद्यार्थी हटवा?', 'Delete Student?', 'विद्यार्थी हटाएँ?')),
+        content: Text(
+          _tr(
+            lang,
+            '$name (हजेरी क्र. $rollNo) या विद्यार्थ्याची सर्व माहिती हटवायची आहे का?',
+            'Are you sure you want to delete all records of $name (Roll No. $rollNo)?',
+            'क्या आप $name (रोल नं. $rollNo) के सभी रिकॉर्ड हटाना चाहते हैं?',
+          ),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(_tr(lang, 'रद्द करा', 'Cancel', 'रद्द करें')),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.gradeD),
             onPressed: () {
               context.read<AppStateProvider>().deleteStudent(student.id);
               Navigator.pop(ctx);
             },
-            child: const Text('हटवा'),
+            child: Text(_tr(lang, 'हटवा', 'Delete', 'हटाएँ')),
           ),
         ],
       ),

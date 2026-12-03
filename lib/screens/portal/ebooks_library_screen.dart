@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/localization/app_translations.dart';
 import '../../core/services/ebook_service.dart';
 import '../../data/local/curriculum_repository.dart';
 import '../../data/models/curriculum_model.dart';
@@ -27,57 +28,45 @@ class _EbooksLibraryScreenState extends State<EbooksLibraryScreen> {
     final defaultStd =
         (state.currentStudent?.standard ?? state.selectedStd).clamp(1, 7);
     final activeStd = _selectedStd ?? defaultStd;
-    final StudentModel activeStudent = state.currentStudent ??
-        (state.filteredStudents.isNotEmpty
-            ? state.filteredStudents.first
-            : (state.students.isNotEmpty
-                ? state.students.first
-                : StudentModel(
-                    id: 'guest_student',
-                    schoolId: state.school.id.isNotEmpty ? state.school.id : 'school_001',
-                    academicYearId: state.currentYear.id,
-                    standard: activeStd,
-                    division: '1',
-                    grNo: '0',
-                    rollNoSem1: 1,
-                    rollNoSem2: 1,
-                    studentNameMr: 'विद्यार्थी',
-                    studentNameEn: 'Student',
-                    motherName: '',
-                    dateOfBirth: DateTime(2015, 1, 1),
-                    gender: 'M',
-                  )));
+    // Never fall back to another student's record when staff/guests browse e-books
+    final StudentModel? activeStudent =
+        (state.currentUser?.isStudent == true) ? state.currentStudent : null;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'संपूर्ण अभ्यासक्रम व बालभारती ई-बुक्स (इ. १ ते ७ 📚)',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+              context.tr('ebooks_screen_title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             Text(
-              'महाराष्ट्र राज्य पाठ्यपुस्तक निर्मिती मंडळ (बालभारती), पुणे / SCERT अधिकृत ई-पुस्तके',
-              style: TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              context.tr('ebooks_screen_subtitle'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
             ),
           ],
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.only(right: 12),
             child: OutlinedButton.icon(
               onPressed: () =>
                   EbookService.openOfficialUrl(EbookService.officialPortalUrl),
               icon: const Icon(Icons.public, size: 16),
-              label: const Text(
-                'ई-बालभारती पोर्टल',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              label: Text(
+                context.tr('ebalbharati_portal'),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
               ),
               style: OutlinedButton.styleFrom(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               ),
             ),
           ),
@@ -97,13 +86,13 @@ class _EbooksLibraryScreenState extends State<EbooksLibraryScreen> {
 class CurriculumEbooksBody extends StatefulWidget {
   final int selectedStandard;
   final ValueChanged<int> onStandardChanged;
-  final StudentModel student;
+  final StudentModel? student;
 
   const CurriculumEbooksBody({
     super.key,
     required this.selectedStandard,
     required this.onStandardChanged,
-    required this.student,
+    this.student,
   });
 
   @override
@@ -122,27 +111,6 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
     super.dispose();
   }
 
-  String _stdSuffix(int std) {
-    switch (std) {
-      case 1:
-        return '१ ली';
-      case 2:
-        return '२ री';
-      case 3:
-        return '३ री';
-      case 4:
-        return '४ थी';
-      case 5:
-        return '५ वी';
-      case 6:
-        return '६ वी';
-      case 7:
-        return '७ वी';
-      default:
-        return '$std वी';
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final subjects =
@@ -155,6 +123,13 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
             if (sub.subjectName.toLowerCase().contains(q) ||
                 sub.bookTitle.toLowerCase().contains(q) ||
                 sub.ebookCode.toLowerCase().contains(q)) {
+              return true;
+            }
+            if (sub.allEbooks.any(
+              (eb) =>
+                  eb.title.toLowerCase().contains(q) ||
+                  eb.bookCode.toLowerCase().contains(q),
+            )) {
               return true;
             }
             return sub.chapters.any(
@@ -189,9 +164,9 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'इयत्ता निवडा (Class):',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  Text(
+                    context.tr('select_class_label'),
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                   Flexible(
                     child: Container(
@@ -205,7 +180,10 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                         border: Border.all(color: const Color(0xFFBFDBFE)),
                       ),
                       child: Text(
-                        'बालभारती पुणे • ${CurriculumRepository.totalEbooksCount} ई-बुक्स • ${CurriculumRepository.totalChaptersCount} धडे',
+                        context.trParams('ebooks_summary_badge', {
+                          'ebooks': '${CurriculumRepository.totalEbooksCount}',
+                          'chapters': '${CurriculumRepository.totalChaptersCount}',
+                        }),
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -227,7 +205,9 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text('इयत्ता ${_stdSuffix(std)}'),
+                        label: Text(
+                          AppTranslations.classChipLabel(std, context.appLanguage),
+                        ),
                         selected: isSelected,
                         selectedColor: const Color(0xFF1E88E5),
                         labelStyle: TextStyle(
@@ -261,7 +241,9 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                       color: _viewMode == 0 ? Colors.white : AppColors.primary,
                     ),
                     label: Text(
-                      'सर्व ई-बुक्स PDF (${allEbooksInStd.length})',
+                      context.trParams('all_ebooks_pdf', {
+                        'count': '${allEbooksInStd.length}',
+                      }),
                     ),
                     selected: _viewMode == 0,
                     selectedColor: AppColors.primary,
@@ -280,7 +262,9 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                       color: _viewMode == 1 ? Colors.white : AppColors.teal,
                     ),
                     label: Text(
-                      'संपूर्ण अभ्यासक्रम व धडे ($totalChaptersInStd)',
+                      context.trParams('full_syllabus_chapters', {
+                        'count': '$totalChaptersInStd',
+                      }),
                     ),
                     selected: _viewMode == 1,
                     selectedColor: AppColors.teal,
@@ -299,7 +283,7 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                       onChanged: (v) => setState(() => _searchQuery = v),
                       style: const TextStyle(fontSize: 12.5),
                       decoration: InputDecoration(
-                        hintText: 'विषय, पुस्तक किंवा धडा शोधा...',
+                        hintText: context.tr('search_ebooks_hint'),
                         hintStyle: const TextStyle(fontSize: 12),
                         prefixIcon: const Icon(Icons.search, size: 18),
                         suffixIcon: _searchQuery.isNotEmpty
@@ -327,12 +311,12 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
         // Content Area
         Expanded(
           child: filteredSubjects.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
                     child: Text(
-                      'शोधलेला विषय किंवा धडा या इयत्तेत आढळला नाही.',
-                      style: TextStyle(color: AppColors.textSecondary),
+                      context.tr('no_ebooks_found'),
+                      style: const TextStyle(color: AppColors.textSecondary),
                     ),
                   ),
                 )
@@ -363,7 +347,7 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
             crossAxisCount: crossAxisCount,
             crossAxisSpacing: 14,
             mainAxisSpacing: 14,
-            mainAxisExtent: 205,
+            mainAxisExtent: width < 480 ? 222 : 210,
           ),
           itemCount: items.length,
           itemBuilder: (context, idx) {
@@ -451,6 +435,8 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
               ),
               subtitle: Text(
                 '${sub.bookTitle} • ${sub.chapters.length} धडे • ${sub.allEbooks.length} अधिकृत PDF',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
               ),
               trailing: Row(
@@ -674,6 +660,8 @@ class _EbookCard extends StatelessWidget {
                     icon: const Icon(Icons.picture_as_pdf, size: 15),
                     label: const Text(
                       'ई-बुक वाचा (PDF)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
@@ -683,26 +671,31 @@ class _EbookCard extends StatelessWidget {
                       backgroundColor: themeColor,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
+                        horizontal: 8,
                         vertical: 9,
                       ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: onOpenSyllabus,
-                  icon: const Icon(Icons.list_alt, size: 15),
-                  label: const Text(
-                    'धडे',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: themeColor,
-                    side: BorderSide(color: themeColor.withOpacity(0.5)),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 9,
+                Flexible(
+                  flex: 0,
+                  child: OutlinedButton.icon(
+                    onPressed: onOpenSyllabus,
+                    icon: const Icon(Icons.list_alt, size: 15),
+                    label: const Text(
+                      'धडे',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: themeColor,
+                      side: BorderSide(color: themeColor.withOpacity(0.5)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
                     ),
                   ),
                 ),

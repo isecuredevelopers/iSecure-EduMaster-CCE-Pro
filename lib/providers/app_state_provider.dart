@@ -26,6 +26,7 @@ import '../data/models/admin_registers_model.dart';
 import '../data/local/curriculum_repository.dart';
 import '../data/local/sample_data.dart';
 import '../data/supabase/supabase_service.dart';
+import '../core/localization/app_translations.dart';
 import '../core/services/app_update_service.dart';
 import '../core/services/marathi_date_formatter.dart';
 import '../core/services/security_service.dart';
@@ -177,6 +178,18 @@ class AppStateProvider extends ChangeNotifier {
   List<StudentHealthRecord> get studentHealthRecords => _studentHealthRecords;
 
   List<HomeworkModel> getHomeworkForStudent(StudentModel student) {
+    if (_currentUser?.isPeon == true) return const [];
+    if (_currentUser?.isStudent == true &&
+        _currentStudent != null &&
+        student.id != _currentStudent!.id) {
+      return const [];
+    }
+    if (_currentUser != null &&
+        !_currentUser!.isAdmin &&
+        !_currentUser!.isStudent &&
+        !_currentUser!.hasAccessTo(student.standard, student.division)) {
+      return const [];
+    }
     return _homeworkList
         .where(
           (h) =>
@@ -188,20 +201,82 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   List<OnlineExamModel> getExamsForStandard(int standard) {
+    if (_currentUser?.isPeon == true) return const [];
+    if (_currentUser?.isStudent == true &&
+        _currentStudent != null &&
+        standard != _currentStudent!.standard) {
+      return const [];
+    }
+    if (_currentUser != null &&
+        !_currentUser!.isAdmin &&
+        !_currentUser!.isStudent &&
+        !_currentUser!.allocatedStandards.contains(standard)) {
+      return const [];
+    }
     return _onlineExams.where((e) => e.standard == standard).toList();
   }
 
   List<ExamResultModel> getStudentExamResults(String studentId) {
+    if (_currentUser?.isPeon == true) return const [];
+    if (_currentUser?.isStudent == true &&
+        _currentStudent != null &&
+        studentId != _currentStudent!.id) {
+      return const [];
+    }
+    if (_currentUser != null &&
+        !_currentUser!.isAdmin &&
+        !_currentUser!.isStudent) {
+      final stu = _students.where((s) => s.id == studentId).firstOrNull;
+      if (stu != null && !_currentUser!.hasAccessTo(stu.standard, stu.division)) {
+        return const [];
+      }
+    }
     return _examResults.where((r) => r.studentId == studentId).toList()
       ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
 
   List<ExamResultModel> getResultsForExam(String examId) {
-    return _examResults.where((r) => r.examId == examId).toList()
+    if (_currentUser?.isPeon == true) return const [];
+    if (_currentUser?.isStudent == true) {
+      final sid = _currentStudent?.id;
+      if (sid == null) return const [];
+      return _examResults
+          .where((r) => r.examId == examId && r.studentId == sid)
+          .toList()
+        ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
+    }
+    return _examResults
+        .where(
+          (r) =>
+              r.examId == examId &&
+              (_currentUser == null ||
+                  _currentUser!.isAdmin ||
+                  _currentUser!.hasAccessTo(r.standard, r.division)),
+        )
+        .toList()
       ..sort((a, b) => b.submittedAt.compareTo(a.submittedAt));
   }
 
   Map<String, dynamic> getStudentAttendanceSummary(StudentModel student) {
+    if (_currentUser?.isPeon == true ||
+        (_currentUser?.isStudent == true &&
+            _currentStudent != null &&
+            student.id != _currentStudent!.id) ||
+        (_currentUser != null &&
+            !_currentUser!.isAdmin &&
+            !_currentUser!.isStudent &&
+            !_currentUser!.hasAccessTo(student.standard, student.division))) {
+      return {
+        'totalWorkingDays': 0,
+        'totalAttendedDays': 0,
+        'percentage': 0.0,
+        'monthlyBreakdown': <Map<String, dynamic>>[],
+        'sem1Present': 0,
+        'sem1Total': 0,
+        'sem2Present': 0,
+        'sem2Total': 0,
+      };
+    }
     final att = _attendanceList.firstWhere(
       (a) => a.studentId == student.id,
       orElse: () => AttendanceModel(
@@ -248,37 +323,97 @@ class AppStateProvider extends ChangeNotifier {
     };
   }
 
-  // Available Standards restricted by currently logged in user/teacher
+  // Available Standards restricted by currently logged in user
   List<int> get availableStandards {
     if (_currentUser == null || _currentUser!.isAdmin) {
       return [1, 2, 3, 4, 5, 6, 7, 8];
     }
-    final alloc = _currentUser!.allocatedStandards;
-    return alloc.isNotEmpty ? alloc : [1];
+    if (_currentUser!.isStudent) {
+      return _currentStudent != null ? [_currentStudent!.standard] : const [];
+    }
+    if (_currentUser!.isPeon) {
+      return const [];
+    }
+    return _currentUser!.allocatedStandards;
   }
 
-  // Available Divisions restricted by currently logged in user/teacher
+  // Available Divisions restricted by currently logged in user
   List<String> get availableDivisions {
     if (_currentUser == null || _currentUser!.isAdmin) {
       return ['1', '2', '3', 'A', 'B', 'C'];
     }
-    final alloc = _currentUser!.getAllocatedDivisionsFor(_selectedStd);
-    return alloc.isNotEmpty ? alloc : ['1'];
+    if (_currentUser!.isStudent) {
+      return _currentStudent != null ? [_currentStudent!.division] : const [];
+    }
+    if (_currentUser!.isPeon) {
+      return const [];
+    }
+    return _currentUser!.getAllocatedDivisionsFor(_selectedStd);
+  }
+
+  bool get isAdminOrTestContext =>
+      _currentUser == null || _currentUser!.isAdmin;
+
+  bool get isSuperAdminOrTestContext =>
+      _currentUser == null || _currentUser!.isSuperAdmin;
+
+  bool canEditStudentRecord(int standard, String division) {
+    if (_currentUser == null) return true;
+    if (_currentUser!.isAdmin) return true;
+    if (_currentUser!.isStudent || _currentUser!.isPeon) return false;
+    return _currentUser!.hasAccessTo(standard, division);
+  }
+
+  /// All students visible to the currently authenticated user across years.
+  List<StudentModel> get accessibleStudents {
+    if (_currentUser == null || _currentUser!.isAdmin) {
+      return _students;
+    }
+    if (_currentUser!.isStudent) {
+      if (_currentStudent == null) return const [];
+      return [_currentStudent!];
+    }
+    if (_currentUser!.isPeon) {
+      return const [];
+    }
+    return _students
+        .where((s) => _currentUser!.hasAccessTo(s.standard, s.division))
+        .toList();
+  }
+
+  /// Current academic year students visible to the logged-in user.
+  List<StudentModel> getCurrentYearStudents({bool scoped = true}) {
+    final source = scoped ? accessibleStudents : _students;
+    return source
+        .where((s) => s.academicYearId == _currentYear.id)
+        .toList();
   }
 
   List<SubjectModel> get currentStdSubjects =>
       _subjects.where((s) => s.isApplicableForStd(_selectedStd)).toList();
 
-  List<StudentModel> get filteredStudents =>
-      _students.where((s) {
-        return s.standard == _selectedStd &&
-            s.division == _selectedDiv &&
-            s.academicYearId == _currentYear.id;
-      }).toList()..sort(
-        (a, b) => a
-            .getRollNo(_selectedSemester)
-            .compareTo(b.getRollNo(_selectedSemester)),
-      );
+  List<StudentModel> get filteredStudents {
+    if (_currentUser != null && _currentUser!.isStudent) {
+      return _currentStudent != null ? [_currentStudent!] : const [];
+    }
+    if (_currentUser != null && _currentUser!.isPeon) {
+      return const [];
+    }
+    if (_currentUser != null &&
+        !_currentUser!.isAdmin &&
+        !_currentUser!.hasAccessTo(_selectedStd, _selectedDiv)) {
+      return const [];
+    }
+    return _students.where((s) {
+      return s.standard == _selectedStd &&
+          s.division == _selectedDiv &&
+          s.academicYearId == _currentYear.id;
+    }).toList()..sort(
+      (a, b) => a
+          .getRollNo(_selectedSemester)
+          .compareTo(b.getRollNo(_selectedSemester)),
+    );
+  }
 
   AppStateProvider() {
     _ensureDefaultUsers();
@@ -382,6 +517,11 @@ class AppStateProvider extends ChangeNotifier {
 
   // Setters & Actions
   void setStandard(int std) {
+    if (_currentUser != null &&
+        !_currentUser!.isAdmin &&
+        !availableStandards.contains(std)) {
+      return;
+    }
     _selectedStd = std;
     if (!availableDivisions.contains(_selectedDiv) &&
         availableDivisions.isNotEmpty) {
@@ -396,6 +536,11 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   void setDivision(String div) {
+    if (_currentUser != null &&
+        !_currentUser!.isAdmin &&
+        !availableDivisions.contains(div)) {
+      return;
+    }
     _selectedDiv = div;
     _ensureRecordsForCurrentSelection();
     notifyListeners();
@@ -414,6 +559,9 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   void setCurrentYear(AcademicYearModel year) {
+    if (_currentUser != null && (_currentUser!.isStudent || _currentUser!.isPeon)) {
+      return;
+    }
     _currentYear = year;
     for (var y in _academicYears) {
       y.isActive = (y.id == year.id);
@@ -485,6 +633,7 @@ class AppStateProvider extends ChangeNotifier {
 
   // School Update
   Future<void> updateSchool(SchoolModel updated) async {
+    if (!isAdminOrTestContext) return;
     _school = updated;
     await _saveToLocal();
     if (_isCloudConnected) {
@@ -562,8 +711,8 @@ class AppStateProvider extends ChangeNotifier {
     StudentModel stu, {
     bool switchToStudentClass = true,
   }) async {
-    // RBAC: Block unauthorized student-role tampering
-    if (_currentUser != null && _currentUser!.isStudent) {
+    // RBAC: Block student, peon, or unallocated teacher writes
+    if (!canEditStudentRecord(stu.standard, stu.division)) {
       return;
     }
     final idx = _students.indexWhere((s) => s.id == stu.id);
@@ -588,8 +737,12 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> deleteStudent(String studentId) async {
-    // RBAC: Block unauthorized student-role tampering
-    if (_currentUser != null && _currentUser!.isStudent) {
+    final target = _students.where((s) => s.id == studentId).firstOrNull;
+    if (target != null && !canEditStudentRecord(target.standard, target.division)) {
+      return;
+    }
+    if (_currentUser != null &&
+        (_currentUser!.isStudent || _currentUser!.isPeon)) {
       return;
     }
     _students.removeWhere((s) => s.id == studentId);
@@ -598,6 +751,30 @@ class AppStateProvider extends ChangeNotifier {
     _attendanceList.removeWhere((a) => a.studentId == studentId);
     await _saveToLocal();
     notifyListeners();
+  }
+
+  bool _canViewStudentData(String studentId) {
+    if (_currentUser == null || _currentUser!.isAdmin) return true;
+    if (_currentUser!.isPeon) return false;
+    if (_currentUser!.isStudent) {
+      return _currentStudent != null && studentId == _currentStudent!.id;
+    }
+    final stu = _students.where((s) => s.id == studentId).firstOrNull;
+    if (stu == null) return false;
+    return _currentUser!.hasAccessTo(stu.standard, stu.division);
+  }
+
+  /// Read-only lookup safe for build() without mutating state
+  EvaluationModel? findEvaluation(String studentId, int sem, String subjectCode) {
+    if (!_canViewStudentData(studentId)) return null;
+    return _evaluations
+        .where(
+          (e) =>
+              e.studentId == studentId &&
+              e.semester == sem &&
+              e.subjectCode == subjectCode,
+        )
+        .firstOrNull;
   }
 
   // Evaluation Operations
@@ -630,6 +807,9 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> updateEvaluation(EvaluationModel eval) async {
+    if (!canEditStudentRecord(eval.standard, eval.division)) {
+      return;
+    }
     final idx = _evaluations.indexWhere((e) => e.id == eval.id);
     if (idx >= 0) {
       _evaluations[idx] = eval;
@@ -641,6 +821,14 @@ class AppStateProvider extends ChangeNotifier {
       await SupabaseService.saveEvaluationToCloud(eval);
     }
     notifyListeners();
+  }
+
+  /// Read-only lookup safe for build() without mutating state
+  DescriptiveNoteModel? findDescriptiveNote(String studentId, int sem) {
+    if (!_canViewStudentData(studentId)) return null;
+    return _descriptiveNotes
+        .where((n) => n.studentId == studentId && n.semester == sem)
+        .firstOrNull;
   }
 
   // Descriptive Notes Operations
@@ -664,6 +852,9 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> updateDescriptiveNote(DescriptiveNoteModel note) async {
+    if (!canEditStudentRecord(note.standard, note.division)) {
+      return;
+    }
     final idx = _descriptiveNotes.indexWhere((n) => n.id == note.id);
     if (idx >= 0) {
       _descriptiveNotes[idx] = note;
@@ -675,6 +866,12 @@ class AppStateProvider extends ChangeNotifier {
       await SupabaseService.saveDescriptiveNoteToCloud(note);
     }
     notifyListeners();
+  }
+
+  /// Read-only lookup safe for build() without mutating state
+  AttendanceModel? findAttendance(String studentId) {
+    if (!_canViewStudentData(studentId)) return null;
+    return _attendanceList.where((a) => a.studentId == studentId).firstOrNull;
   }
 
   // Attendance Operations
@@ -697,6 +894,9 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> updateAttendance(AttendanceModel att) async {
+    if (!canEditStudentRecord(att.standard, att.division)) {
+      return;
+    }
     final idx = _attendanceList.indexWhere((a) => a.id == att.id);
     if (idx >= 0) {
       _attendanceList[idx] = att;
@@ -710,14 +910,12 @@ class AppStateProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Leaving Certificate (शाळा सोडल्याचा दाखला) Operations
-  LeavingCertificateModel getOrCreateLeavingCertificate(StudentModel student) {
-    final idx = _leavingCertificates.indexWhere(
-      (l) => l.studentId == student.id,
-    );
-    if (idx >= 0) {
-      return _leavingCertificates[idx];
-    }
+  /// Read-only LC preview without mutating persisted state during build()
+  LeavingCertificateModel buildLeavingCertificatePreview(StudentModel student) {
+    final existing = _leavingCertificates
+        .where((l) => l.studentId == student.id)
+        .firstOrNull;
+    if (existing != null) return existing;
 
     final nextLcNo = (_leavingCertificates.length + 1).toString();
     final addressParts = [
@@ -726,7 +924,7 @@ class AppStateProvider extends ChangeNotifier {
       if (student.district.isNotEmpty) 'जि. ${student.district}',
     ].where((s) => s.trim().isNotEmpty).join(', ');
 
-    final newLc = LeavingCertificateModel(
+    return LeavingCertificateModel(
       id: 'lc_${student.id}',
       studentId: student.id,
       lcNo: nextLcNo,
@@ -764,15 +962,29 @@ class AppStateProvider extends ChangeNotifier {
       copyCount: 1,
       copyType: 'Original',
     );
+  }
 
+  // Leaving Certificate (शाळा सोडल्याचा दाखला) Operations
+  LeavingCertificateModel getOrCreateLeavingCertificate(StudentModel student) {
+    final idx = _leavingCertificates.indexWhere(
+      (l) => l.studentId == student.id,
+    );
+    if (idx >= 0) {
+      return _leavingCertificates[idx];
+    }
+
+    final newLc = buildLeavingCertificatePreview(student);
     _leavingCertificates.add(newLc);
     _saveToLocal();
     return newLc;
   }
 
   Future<void> saveLeavingCertificate(LeavingCertificateModel lc) async {
-    // RBAC: Block student from issuing or tampering with Leaving Certificates
-    if (_currentUser != null && _currentUser!.isStudent) {
+    final stu = _students.where((s) => s.id == lc.studentId).firstOrNull;
+    if (_currentUser != null &&
+        (_currentUser!.isStudent ||
+            _currentUser!.isPeon ||
+            (stu != null && !canEditStudentRecord(stu.standard, stu.division)))) {
       return;
     }
     final idx = _leavingCertificates.indexWhere((l) => l.id == lc.id);
@@ -808,6 +1020,15 @@ class AppStateProvider extends ChangeNotifier {
         .where((l) => l.studentId == student.id)
         .firstOrNull;
     if (lc != null && lc.isIssued) return true;
+    final gr = student.grNo.trim().toLowerCase();
+    if (gr.isNotEmpty) {
+      return _students.any(
+        (s) =>
+            s.id != student.id &&
+            s.grNo.trim().toLowerCase() == gr &&
+            s.isLeftSchool,
+      );
+    }
     return false;
   }
 
@@ -817,14 +1038,43 @@ class AppStateProvider extends ChangeNotifier {
     StudentModel student,
     LeavingCertificateModel lc,
   ) async {
+    if (_currentUser != null &&
+        (_currentUser!.isPeon ||
+            (!_currentUser!.isAdmin &&
+                !_currentUser!.isStudent &&
+                !_currentUser!.hasAccessTo(student.standard, student.division)))) {
+      return;
+    }
     lc.isIssued = true;
     student.isLeftSchool = true;
     student.leavingDate = lc.leavingDate;
     student.lcNo = lc.lcNo;
     student.reasonForLeaving = lc.reasonForLeaving;
 
-    await saveLeavingCertificate(lc);
-    await addOrUpdateStudent(student, switchToStudentClass: false);
+    final gr = student.grNo.trim().toLowerCase();
+    for (final s in _students) {
+      if (s.id == student.id ||
+          (gr.isNotEmpty && s.grNo.trim().toLowerCase() == gr)) {
+        s.isLeftSchool = true;
+        s.leavingDate = lc.leavingDate;
+        s.lcNo = lc.lcNo;
+        s.reasonForLeaving = lc.reasonForLeaving;
+      }
+    }
+
+    final lcIdx = _leavingCertificates.indexWhere(
+      (l) => l.id == lc.id || l.studentId == lc.studentId,
+    );
+    if (lcIdx >= 0) {
+      _leavingCertificates[lcIdx] = lc;
+    } else {
+      _leavingCertificates.add(lc);
+    }
+    await _saveToLocal();
+    if (_isCloudConnected) {
+      await SupabaseService.saveStudentToCloud(student);
+    }
+    notifyListeners();
 
     // If currently logged-in student is this student, immediately revoke session
     if (_currentStudent?.id == student.id ||
@@ -835,31 +1085,44 @@ class AppStateProvider extends ChangeNotifier {
 
   /// Cancel issued LC in case of administrative correction
   Future<void> cancelLeavingCertificate(StudentModel student) async {
+    if (_currentUser != null &&
+        (_currentUser!.isPeon ||
+            (!_currentUser!.isAdmin &&
+                !_currentUser!.isStudent &&
+                !_currentUser!.hasAccessTo(student.standard, student.division)))) {
+      return;
+    }
     student.isLeftSchool = false;
+    final gr = student.grNo.trim().toLowerCase();
+    for (final s in _students) {
+      if (s.id == student.id ||
+          (gr.isNotEmpty && s.grNo.trim().toLowerCase() == gr)) {
+        s.isLeftSchool = false;
+      }
+    }
     final lcIdx = _leavingCertificates.indexWhere(
       (l) => l.studentId == student.id,
     );
     if (lcIdx >= 0) {
       _leavingCertificates[lcIdx].isIssued = false;
-      await saveLeavingCertificate(_leavingCertificates[lcIdx]);
     }
-    await addOrUpdateStudent(student, switchToStudentClass: false);
+    await _saveToLocal();
+    if (_isCloudConnected) {
+      await SupabaseService.saveStudentToCloud(student);
+    }
+    notifyListeners();
   }
 
-  // General Register Extract (रजिस्टर नंबर १ चा उतारा) Operations
-  GeneralRegisterExtractModel getOrCreateGrExtract(StudentModel student) {
-    final idx = _grExtracts.indexWhere((g) => g.studentId == student.id);
-    if (idx >= 0) {
-      return _grExtracts[idx];
-    }
+  /// Read-only GR extract preview safe for build() without mutating state
+  GeneralRegisterExtractModel buildGrExtractPreview(StudentModel student) {
+    final existing = _grExtracts
+        .where((g) => g.studentId == student.id)
+        .firstOrNull;
+    if (existing != null) return existing;
 
-    // Check if LC exists for this student to prefill leaving details
-    final lcIdx = _leavingCertificates.indexWhere(
-      (l) => l.studentId == student.id,
-    );
-    final LeavingCertificateModel? lc = lcIdx >= 0
-        ? _leavingCertificates[lcIdx]
-        : null;
+    final LeavingCertificateModel? lc = _leavingCertificates
+        .where((l) => l.studentId == student.id && l.isIssued)
+        .firstOrNull;
 
     final addressParts = [
       student.birthPlace,
@@ -867,7 +1130,7 @@ class AppStateProvider extends ChangeNotifier {
       if (student.district.isNotEmpty) 'जि. ${student.district}',
     ].where((s) => s.trim().isNotEmpty).join(', ');
 
-    final newExtract = GeneralRegisterExtractModel(
+    return GeneralRegisterExtractModel(
       id: 'gr_extract_${student.id}',
       studentId: student.id,
       generalRegNo: student.grNo,
@@ -897,17 +1160,29 @@ class AppStateProvider extends ChangeNotifier {
       remarks: lc?.remarks ?? student.remarks,
       issueDate: DateTime.now(),
       copyType: 'Original',
-      isCurrentlyStudying: lc == null,
+      isCurrentlyStudying: !isStudentLeftSchool(student),
     );
+  }
 
+  // General Register Extract (रजिस्टर नंबर १ चा उतारा) Operations
+  GeneralRegisterExtractModel getOrCreateGrExtract(StudentModel student) {
+    final idx = _grExtracts.indexWhere((g) => g.studentId == student.id);
+    if (idx >= 0) {
+      return _grExtracts[idx];
+    }
+
+    final newExtract = buildGrExtractPreview(student);
     _grExtracts.add(newExtract);
     _saveToLocal();
     return newExtract;
   }
 
   Future<void> saveGrExtract(GeneralRegisterExtractModel extract) async {
-    // RBAC: Block student from issuing or tampering with General Register Extracts
-    if (_currentUser != null && _currentUser!.isStudent) {
+    final stu = _students.where((s) => s.id == extract.studentId).firstOrNull;
+    if (_currentUser != null &&
+        (_currentUser!.isStudent ||
+            _currentUser!.isPeon ||
+            (stu != null && !canEditStudentRecord(stu.standard, stu.division)))) {
       return;
     }
     final idx = _grExtracts.indexWhere((g) => g.id == extract.id);
@@ -930,6 +1205,7 @@ class AppStateProvider extends ChangeNotifier {
 
   // Working Days Update
   Future<void> updateWorkingDays(WorkingDaysModel wd) async {
+    if (!isAdminOrTestContext) return;
     _workingDays = wd;
     await _saveToLocal();
     notifyListeners();
@@ -986,6 +1262,7 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> addNewAcademicYear(String yearName) async {
+    if (!isAdminOrTestContext) return;
     if (yearName.trim().isEmpty) return;
     final newId =
         'year-${yearName.replaceAll(' ', '').replaceAll('/', '-')}_${DateTime.now().millisecondsSinceEpoch}';
@@ -1008,6 +1285,7 @@ class AppStateProvider extends ChangeNotifier {
     int formativeMax,
     int summativeMax,
   ) async {
+    if (!isAdminOrTestContext) return;
     final idx = _subjects.indexWhere((s) => s.subjectCode == subjectCode);
     if (idx >= 0) {
       _subjects[idx].formativeMax = formativeMax;
@@ -1023,6 +1301,7 @@ class AppStateProvider extends ChangeNotifier {
     double minMarks,
     double maxMarks,
   ) async {
+    if (!isAdminOrTestContext) return;
     final idx = _gradingScales.indexWhere((g) => g.id == gradeId);
     if (idx >= 0) {
       _gradingScales[idx].minMarks = minMarks;
@@ -1053,6 +1332,7 @@ class AppStateProvider extends ChangeNotifier {
 
   // Import School Data from JSON (Restore)
   Future<bool> importSchoolDataFromJson(String jsonStr) async {
+    if (!isAdminOrTestContext) return false;
     try {
       final Map<String, dynamic> data = jsonDecode(jsonStr);
       if (data.containsKey('school')) {
@@ -1105,6 +1385,7 @@ class AppStateProvider extends ChangeNotifier {
     required String newSchoolName,
     required String newSansthaName,
   }) async {
+    if (!isAdminOrTestContext) return;
     _students.clear();
     _evaluations.clear();
     _descriptiveNotes.clear();
@@ -1142,6 +1423,7 @@ class AppStateProvider extends ChangeNotifier {
 
   // Sync All Data to Supabase Cloud
   Future<bool> syncAllDataToCloud() async {
+    if (!isAdminOrTestContext) return false;
     if (!_isCloudConnected) return false;
     try {
       await SupabaseService.saveSchoolToCloud(_school);
@@ -1169,22 +1451,44 @@ class AppStateProvider extends ChangeNotifier {
     required int fromStd,
     required int toStd,
     required String nextYearId,
+    String? sourceYearId,
   }) async {
+    if (!isAdminOrTestContext) return 0;
+    final srcYearId = sourceYearId ?? _currentYear.id;
+    if (nextYearId == srcYearId || toStd <= fromStd) return 0;
+
     int promotedCount = 0;
     final toPromote = _students
         .where(
-          (s) => s.standard == fromStd && s.academicYearId == _currentYear.id,
+          (s) =>
+              s.standard == fromStd &&
+              s.academicYearId == srcYearId &&
+              !isStudentLeftSchool(s),
         )
         .toList();
     for (var stu in toPromote) {
+      final newId = 'stu_${stu.grNo}_$nextYearId';
+      final alreadyExists = _students.any(
+        (s) =>
+            s.id == newId ||
+            (s.academicYearId == nextYearId &&
+                s.grNo.isNotEmpty &&
+                s.grNo == stu.grNo),
+      );
+      if (alreadyExists) continue;
+
       final promoted = StudentModel(
-        id: 'stu_${stu.grNo}_$nextYearId',
+        id: newId,
         schoolId: stu.schoolId,
         academicYearId: nextYearId,
         standard: toStd,
         division: stu.division,
         grNo: stu.grNo,
         rollNoSem1: stu.rollNoSem1,
+        rollNoSem2: stu.rollNoSem2,
+        saralId: stu.saralId,
+        apaarId: stu.apaarId,
+        penNo: stu.penNo,
         studentNameMr: stu.studentNameMr,
         studentNameEn: stu.studentNameEn,
         fatherName: stu.fatherName,
@@ -1197,6 +1501,13 @@ class AppStateProvider extends ChangeNotifier {
         taluka: stu.taluka,
         district: stu.district,
         address: stu.address,
+        aadhaarNo: stu.aadhaarNo,
+        mobileNo: stu.mobileNo,
+        fatherOccupation: stu.fatherOccupation,
+        motherOccupation: stu.motherOccupation,
+        bankAccNo: stu.bankAccNo,
+        ifscCode: stu.ifscCode,
+        photoUrl: stu.photoUrl,
         uDiseNo: stu.uDiseNo,
         nationality: stu.nationality,
         motherTongue: stu.motherTongue,
@@ -1207,8 +1518,10 @@ class AppStateProvider extends ChangeNotifier {
         admissionDate: stu.admissionDate,
         remarks: stu.remarks,
         isPromoted: true,
+        studentPassword: stu.studentPassword,
       );
       _students.add(promoted);
+      _ensureRecordsForStudent(promoted);
       promotedCount++;
     }
     await _saveToLocal();
@@ -1417,22 +1730,69 @@ class AppStateProvider extends ChangeNotifier {
       return false;
     }
 
-    // 3. Login Successful: Clear lockout and upgrade password to salted SHA-256 if needed
+    // 3. Login Successful: Clear lockout and bind strictly to the logged-in user/student
     SecurityService.resetFailedAttempts(cleanU);
     _loginErrorMessage = null;
-    _currentUser = matches.first;
+    _currentStudent = null;
+    final matchedUser = matches.first;
+
+    if (matchedUser.isStudent) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+        _loginErrorMessage = AppTranslations.tr(
+          'student_login_android_only',
+          _currentLanguage,
+        );
+        notifyListeners();
+        return false;
+      }
+      final activeStudents = getCurrentYearStudents(scoped: false);
+      final searchPool = activeStudents.isNotEmpty ? activeStudents : _students;
+      StudentModel? linkedStudent = _students
+          .where(
+            (s) =>
+                s.grNo.trim().toLowerCase() == cleanU ||
+                s.saralId.trim().toLowerCase() == cleanU ||
+                s.id == matchedUser.id,
+          )
+          .firstOrNull;
+      if (linkedStudent == null && matchedUser.username.toLowerCase() == 'student') {
+        linkedStudent = searchPool.firstOrNull;
+      }
+      if (linkedStudent == null) {
+        _loginErrorMessage =
+            'या विद्यार्थी खात्याशी संबंधित विद्यार्थी नोंद आढळली नाही. कृपया GR नंबरने लॉगिन करा.';
+        notifyListeners();
+        return false;
+      }
+      if (isStudentLeftSchool(linkedStudent)) {
+        _loginErrorMessage =
+            '🚫 प्रवेश नाकारला: या विद्यार्थ्याला शाळा सोडल्याचा दाखला देण्यात आला आहे.';
+        notifyListeners();
+        return false;
+      }
+      _currentStudent = linkedStudent;
+      _selectedStd = linkedStudent.standard;
+      _selectedDiv = linkedStudent.division;
+    }
+
+    _currentUser = matchedUser;
 
     if (!SecurityService.isHashed(_currentUser!.password)) {
       _currentUser!.password = SecurityService.hashPassword(cleanP);
     }
 
     // If teacher, auto-select their first allocated standard and division
-    if (!_currentUser!.isAdmin && _currentUser!.allocatedClasses.isNotEmpty) {
+    if (!_currentUser!.isAdmin &&
+        !_currentUser!.isStudent &&
+        !_currentUser!.isPeon &&
+        _currentUser!.allocatedClasses.isNotEmpty) {
       _selectedStd = _currentUser!.allocatedClasses.first.standard;
       _selectedDiv = _currentUser!.allocatedClasses.first.division;
     }
 
-    _ensureRecordsForCurrentSelection();
+    if (!_currentUser!.isStudent && !_currentUser!.isPeon) {
+      _ensureRecordsForCurrentSelection();
+    }
     await _saveToLocal();
     notifyListeners();
     return true;
@@ -1463,9 +1823,17 @@ class AppStateProvider extends ChangeNotifier {
       };
     }
 
-    // Match student by GR No, Saral ID, Pen/Aadhaar or mobile
+    // Prioritize actively promoted current-year student profiles while keeping primary records deterministic
+    final promotedActivePool = _students
+        .where((s) => s.academicYearId == _currentYear.id && s.isPromoted)
+        .toList();
+    final remainingPool = _students
+        .where((s) => !(s.academicYearId == _currentYear.id && s.isPromoted))
+        .toList();
+    final orderedStudents = [...promotedActivePool, ...remainingPool];
+
     StudentModel? match;
-    for (var s in _students) {
+    for (var s in orderedStudents) {
       final gr = s.grNo.trim().toLowerCase();
       final saral = s.saralId.trim().toLowerCase();
       final mobile = s.mobileNo.trim();
@@ -1474,8 +1842,9 @@ class AppStateProvider extends ChangeNotifier {
           saral == cleanId ||
           (cleanId.startsWith('gr') &&
               cleanId.replaceFirst('gr', '').trim() == gr) ||
-          (cleanId == 'student' && s == _students.first) ||
-          (cleanId == 'student1' && s == _students.first) ||
+          ((cleanId == 'student' || cleanId == 'student1') &&
+              orderedStudents.isNotEmpty &&
+              s.id == orderedStudents.first.id) ||
           (mobile.isNotEmpty && mobile == cleanId)) {
         match = s;
         break;
@@ -1590,6 +1959,10 @@ class AppStateProvider extends ChangeNotifier {
   Future<void> logout() async {
     _currentUser = null;
     _currentStudent = null;
+    _loginErrorMessage = null;
+    _selectedStd = 1;
+    _selectedDiv = '1';
+    _selectedSemester = 1;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('cce_logged_in_user_id');
     await prefs.remove('cce_logged_in_student_id');
@@ -1601,12 +1974,18 @@ class AppStateProvider extends ChangeNotifier {
     if (_currentUser != null && !_currentUser!.isAdmin && !_currentUser!.isSuperAdmin) {
       return;
     }
-    // 2. Protect master superadmin isecure from being modified or corrupted
+    // 2. Non-superadmin cannot create/promote superadmin accounts or modify superadmin users
+    if (_currentUser != null && !_currentUser!.isSuperAdmin) {
+      if (user.isSuperAdmin) return;
+      final existing = _users.where((u) => u.id == user.id).firstOrNull;
+      if (existing != null && existing.isSuperAdmin) return;
+    }
+    // 3. Protect master superadmin isecure from being modified or corrupted
     if (user.isMasterProtected) {
       return;
     }
 
-    // 3. Ensure password is cryptographically hashed with salt
+    // 4. Ensure password is cryptographically hashed with salt
     final secureUser = user;
     if (!SecurityService.isHashed(secureUser.password)) {
       secureUser.password = SecurityService.hashPassword(secureUser.password);
@@ -1638,6 +2017,11 @@ class AppStateProvider extends ChangeNotifier {
       orElse: () => UserModel(id: '', name: '', username: '', password: ''),
     );
     if (target.isMasterProtected) return;
+    if (target.isSuperAdmin &&
+        _currentUser != null &&
+        !_currentUser!.isSuperAdmin) {
+      return;
+    }
 
     _users.removeWhere((u) => u.id == userId);
     await _saveToLocal();
@@ -1646,6 +2030,16 @@ class AppStateProvider extends ChangeNotifier {
 
   // Homework, Exam & Portal Management
   Future<void> addHomework(HomeworkModel hw) async {
+    if (_currentUser != null &&
+        !canEditStudentRecord(
+          hw.standard,
+          hw.division.isEmpty ? '1' : hw.division,
+        ) &&
+        !(_currentUser!.isTeacher &&
+            hw.division.isEmpty &&
+            _currentUser!.allocatedStandards.contains(hw.standard))) {
+      return;
+    }
     final idx = _homeworkList.indexWhere((h) => h.id == hw.id);
     if (idx >= 0) {
       _homeworkList[idx] = hw;
@@ -1657,12 +2051,27 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> deleteHomework(String id) async {
+    final target = _homeworkList.where((h) => h.id == id).firstOrNull;
+    if (_currentUser != null) {
+      if (_currentUser!.isStudent || _currentUser!.isPeon) return;
+      if (!_currentUser!.isAdmin && target != null) {
+        final ok = target.division.isEmpty
+            ? _currentUser!.allocatedStandards.contains(target.standard)
+            : _currentUser!.hasAccessTo(target.standard, target.division);
+        if (!ok) return;
+      }
+    }
     _homeworkList.removeWhere((h) => h.id == id);
     await _saveToLocal();
     notifyListeners();
   }
 
   Future<void> toggleHomeworkStatus(String homeworkId, String studentId) async {
+    if (_currentUser?.isStudent == true &&
+        _currentStudent != null &&
+        studentId != _currentStudent!.id) {
+      return;
+    }
     final idx = _homeworkList.indexWhere((h) => h.id == homeworkId);
     if (idx >= 0) {
       final hw = _homeworkList[idx];
@@ -1693,6 +2102,13 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> addOnlineExam(OnlineExamModel exam) async {
+    if (_currentUser != null) {
+      if (_currentUser!.isStudent || _currentUser!.isPeon) return;
+      if (!_currentUser!.isAdmin &&
+          !_currentUser!.allocatedStandards.contains(exam.standard)) {
+        return;
+      }
+    }
     final idx = _onlineExams.indexWhere((e) => e.id == exam.id);
     if (idx >= 0) {
       _onlineExams[idx] = exam;
@@ -1704,12 +2120,29 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> deleteOnlineExam(String id) async {
+    final target = _onlineExams.where((e) => e.id == id).firstOrNull;
+    if (_currentUser != null) {
+      if (_currentUser!.isStudent || _currentUser!.isPeon) return;
+      if (!_currentUser!.isAdmin &&
+          target != null &&
+          !_currentUser!.allocatedStandards.contains(target.standard)) {
+        return;
+      }
+    }
     _onlineExams.removeWhere((e) => e.id == id);
     await _saveToLocal();
     notifyListeners();
   }
 
   Future<void> submitExamResult(ExamResultModel result) async {
+    if (result.studentId.isEmpty || result.studentId == 'guest_student') {
+      return;
+    }
+    if (_currentUser?.isStudent == true &&
+        _currentStudent != null &&
+        result.studentId != _currentStudent!.id) {
+      return;
+    }
     final idx = _examResults.indexWhere(
       (r) =>
           r.id == result.id ||
@@ -1725,6 +2158,15 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> deleteExamResult(String resultId) async {
+    final target = _examResults.where((r) => r.id == resultId).firstOrNull;
+    if (_currentUser != null) {
+      if (_currentUser!.isStudent || _currentUser!.isPeon) return;
+      if (!_currentUser!.isAdmin &&
+          target != null &&
+          !_currentUser!.hasAccessTo(target.standard, target.division)) {
+        return;
+      }
+    }
     _examResults.removeWhere((r) => r.id == resultId);
     await _saveToLocal();
     notifyListeners();
@@ -1771,6 +2213,24 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> deleteMdmDailyAttendance(String id) async {
+    if (_currentUser?.isStudent == true) return;
+    final existing = _mdmAttendanceList.where((m) => m.id == id).firstOrNull;
+    if (existing != null) {
+      final rIdx = _mdmStockList.indexWhere((s) => s.itemName.contains('तांदूळ'));
+      if (rIdx >= 0) {
+        final riceStock = _mdmStockList[rIdx];
+        final restored = (riceStock.consumedStock - existing.riceUsedKg).clamp(0.0, double.infinity);
+        _mdmStockList[rIdx] = MdmStockItemModel(
+          id: riceStock.id,
+          itemName: riceStock.itemName,
+          unit: riceStock.unit,
+          openingStock: riceStock.openingStock,
+          receivedStock: riceStock.receivedStock,
+          consumedStock: restored,
+          batchOrChallanNo: riceStock.batchOrChallanNo,
+        );
+      }
+    }
     _mdmAttendanceList.removeWhere((m) => m.id == id);
     await _saveToLocal();
     notifyListeners();
@@ -1953,6 +2413,7 @@ class AppStateProvider extends ChangeNotifier {
 
   // Cloud Supabase Connection
   Future<bool> connectSupabase(String url, String anonKey) async {
+    if (!isAdminOrTestContext) return false;
     _supabaseUrl = url;
     _supabaseAnonKey = anonKey;
     final success = await SupabaseService.initialize(

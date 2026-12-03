@@ -130,48 +130,94 @@ class UserModel {
 
   String get roleTextMr => AppRole.getLabel(role);
 
-  /// Distinct list of standards assigned to this teacher (e.g. [1, 3])
+  /// Distinct list of standards assigned to this user (empty if none assigned or peon)
   List<int> get allocatedStandards {
-    if (isAdmin || isPeon) return [1, 2, 3, 4, 5, 6, 7, 8];
-    final list = allocatedClasses.map((a) => a.standard).toSet().toList()..sort();
-    return list.isNotEmpty ? list : [1];
+    if (isAdmin) return [1, 2, 3, 4, 5, 6, 7, 8];
+    if (isPeon) return [];
+    return allocatedClasses.map((a) => a.standard).toSet().toList()..sort();
   }
 
-  /// List of divisions assigned to this teacher for a given standard
+  /// List of divisions assigned to this user for a given standard
   List<String> getAllocatedDivisionsFor(int std) {
-    if (isAdmin || isPeon) return ['1', '2', '3', 'A', 'B', 'C'];
-    final list = allocatedClasses
+    if (isAdmin) return ['1', '2', '3', 'A', 'B', 'C'];
+    if (isPeon) return [];
+    return allocatedClasses
         .where((a) => a.standard == std)
         .map((a) => a.division)
         .toSet()
         .toList();
-    return list.isNotEmpty ? list : ['1'];
   }
 
   /// Whether this user has permission to view/edit standard and division
   bool hasAccessTo(int std, String div) {
-    if (isAdmin || isPeon) return true;
+    if (isAdmin) return true;
+    if (isPeon || isStudent) return false;
     return allocatedClasses.any((a) => a.standard == std && (a.division == div || a.division == 'ALL'));
   }
 
-  /// Readable summary string of allocated classes (e.g. "इ. १ ली (१), इ. २ री (१)")
-  String get allocationSummary {
-    if (isSuperAdmin) return 'सुपर ॲडमीन (सर्वोच्च अधिकार)';
-    if (role == AppRole.admin) return 'प्रशासक (पूर्ण अधिकार)';
-    if (isHeadmaster) return 'मुख्याध्यापक (शाळा प्रमुख)';
-    if (isPeon) return 'शिपाई (कार्यालयीन सहाय्य)';
-    if (isStudent) return 'विद्यार्थी व पालक (Student Zone)';
-    if (allocatedClasses.isEmpty) return 'कोणताही वर्ग वाटप नाही';
+  /// Readable summary string of allocated classes localized by language code
+  String localizedAllocationSummary(String langCode) {
+    if (isSuperAdmin) {
+      return langCode == 'en'
+          ? 'Superadmin (Full Control)'
+          : langCode == 'hi'
+              ? 'सुपर एडमिन (पूर्ण अधिकार)'
+              : 'सुपर ॲडमीन (सर्वोच्च अधिकार)';
+    }
+    if (role == AppRole.admin) {
+      return langCode == 'en'
+          ? 'Administrator (Full Access)'
+          : langCode == 'hi'
+              ? 'प्रशासक (पूर्ण अधिकार)'
+              : 'प्रशासक (पूर्ण अधिकार)';
+    }
+    if (isHeadmaster) {
+      return langCode == 'en'
+          ? 'Headmaster (School Head)'
+          : langCode == 'hi'
+              ? 'प्रधानाध्यापक (स्कूल प्रमुख)'
+              : 'मुख्याध्यापक (शाळा प्रमुख)';
+    }
+    if (isPeon) {
+      return langCode == 'en'
+          ? 'Peon / Support Staff'
+          : langCode == 'hi'
+              ? 'चपरासी (कार्यालयीन सहयोग)'
+              : 'शिपाई (कार्यालयीन सहाय्य)';
+    }
+    if (isStudent) {
+      return langCode == 'en'
+          ? 'Student / Parent Account'
+          : langCode == 'hi'
+              ? 'छात्र / अभिभावक खाता'
+              : 'विद्यार्थी व पालक (Student Zone)';
+    }
+    if (allocatedClasses.isEmpty) {
+      return langCode == 'en'
+          ? 'No class assigned'
+          : langCode == 'hi'
+              ? 'कोई कक्षा आवंटित नहीं'
+              : 'कोणताही वर्ग वाटप नाही';
+    }
     final map = <int, List<String>>{};
     for (var a in allocatedClasses) {
       map.putIfAbsent(a.standard, () => []).add(a.division);
     }
     final parts = <String>[];
     for (var entry in map.entries) {
-      parts.add('इ. ${entry.key} ली/री (${entry.value.join(", ")})');
+      if (langCode == 'en') {
+        parts.add('Std ${entry.key} (${entry.value.join(", ")})');
+      } else if (langCode == 'hi') {
+        parts.add('कक्षा ${entry.key} (${entry.value.join(", ")})');
+      } else {
+        parts.add('इ. ${entry.key} ली/री (${entry.value.join(", ")})');
+      }
     }
     return parts.join(' • ');
   }
+
+  /// Readable summary string of allocated classes (e.g. "इ. १ ली (१), इ. २ री (१)")
+  String get allocationSummary => localizedAllocationSummary('mr');
 
   Map<String, dynamic> toJson() => {
         'id': id,

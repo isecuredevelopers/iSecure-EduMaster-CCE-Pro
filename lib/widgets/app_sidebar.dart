@@ -99,7 +99,9 @@ class AppSidebar extends StatelessWidget {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'शैक्षणिक वर्ष: ${state.currentYear.yearName}',
+                          context.trParams('academic_year_prefix', {
+                            'year': state.currentYear.yearName,
+                          }),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -120,7 +122,9 @@ class AppSidebar extends StatelessWidget {
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          'सत्र ${state.selectedSemester}',
+                          context.trParams('semester_short', {
+                            'sem': '${state.selectedSemester}',
+                          }),
                           style: const TextStyle(
                             color: AppColors.tealLight,
                             fontSize: 10,
@@ -191,12 +195,24 @@ class AppSidebar extends StatelessWidget {
                                   ),
                                   Text(
                                     state.currentUser!.isSuperAdmin
-                                        ? 'सुपर ॲडमिन (सर्वोच्च अधिकार)'
+                                        ? context.tr('superadmin_full_badge')
                                         : (state.currentUser!.isAdmin
-                                              ? '${state.currentUser!.roleTextMr} (पूर्ण अधिकार)'
+                                              ? context.trParams(
+                                                  'admin_full_badge',
+                                                  {
+                                                    'role': context.tr(
+                                                      state.currentUser!
+                                                              .isHeadmaster
+                                                          ? 'role_headmaster'
+                                                          : 'role_admin',
+                                                    ),
+                                                  },
+                                                )
                                               : state
                                                     .currentUser!
-                                                    .allocationSummary),
+                                                    .localizedAllocationSummary(
+                                                      state.currentLanguage,
+                                                    )),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
@@ -218,7 +234,7 @@ class AppSidebar extends StatelessWidget {
                                 size: 15,
                                 color: Color(0xFFF87171),
                               ),
-                              tooltip: 'लॉगआउट (Sign Out)',
+                              tooltip: context.tr('logout'),
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints(),
                               onPressed: () => _confirmLogout(context, state),
@@ -247,16 +263,15 @@ class AppSidebar extends StatelessWidget {
                             onTap: () {
                               state.setLanguage(code);
                               ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    code == 'mr'
-                                        ? 'भाषा मराठीमध्ये बदलली आहे.'
-                                        : code == 'en'
-                                            ? 'Language set to English.'
-                                            : 'भाषा हिंदी में बदली गई है।',
-                                  ),
-                                  duration: const Duration(seconds: 2),
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      AppTranslations.tr(
+                                        'language_changed_toast',
+                                        code,
+                                      ),
+                                    ),
+                                    duration: const Duration(seconds: 2),
                                   behavior: SnackBarBehavior.floating,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(8),
@@ -301,50 +316,52 @@ class AppSidebar extends StatelessWidget {
             ),
           ),
 
-          // Global Selection Controls (Class, Div, Semester)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: const Color(0xFF0B1120),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _buildDropdownFilter<int>(
-                    label: 'इयत्ता',
-                    value: state.selectedStd,
-                    items: state.availableStandards,
-                    display: (val) => 'इ. $val',
-                    onChanged: (val) {
-                      if (val != null) state.setStandard(val);
-                    },
+          // Global Selection Controls (hidden for student and peon accounts)
+          if (!(state.currentUser?.isStudent ?? false) &&
+              !(state.currentUser?.isPeon ?? false))
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              color: const Color(0xFF0B1120),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildDropdownFilter<int>(
+                      label: context.tr('standard'),
+                      value: state.selectedStd,
+                      items: state.availableStandards,
+                      display: (val) => context.trParams('std_short', {'std': '$val'}),
+                      onChanged: (val) {
+                        if (val != null) state.setStandard(val);
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildDropdownFilter<String>(
-                    label: 'तुकडी',
-                    value: state.selectedDiv,
-                    items: state.availableDivisions,
-                    display: (val) => 'तुक. $val',
-                    onChanged: (val) {
-                      if (val != null) state.setDivision(val);
-                    },
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildDropdownFilter<String>(
+                      label: context.tr('division'),
+                      value: state.selectedDiv,
+                      items: state.availableDivisions,
+                      display: (val) => context.trParams('div_short', {'div': val}),
+                      onChanged: (val) {
+                        if (val != null) state.setDivision(val);
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildDropdownFilter<int>(
-                    label: 'सत्र',
-                    value: state.selectedSemester,
-                    items: const [1, 2],
-                    display: (val) => 'सत्र $val',
-                    onChanged: (val) {
-                      if (val != null) state.setSemester(val);
-                    },
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _buildDropdownFilter<int>(
+                      label: context.tr('semester'),
+                      value: state.selectedSemester,
+                      items: const [1, 2],
+                      display: (val) => context.trParams('semester_short', {'sem': '$val'}),
+                      onChanged: (val) {
+                        if (val != null) state.setSemester(val);
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
 
           // Navigation Links
           Expanded(
@@ -352,216 +369,244 @@ class AppSidebar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
                 if (state.currentUser?.isStudent ?? false) ...[
-                  _buildSectionHeader(
-                    'विद्यार्थी व पालक कॉर्नर (Student Zone)',
-                  ),
+                  _buildSectionHeader(context.tr('section_student_zone')),
                   _buildNavItem(
                     15,
                     Icons.phone_android_outlined,
                     Icons.phone_android,
-                    'अभ्यासक्रम, गृहपाठ व परीक्षा (Portal 📱)',
+                    AppTranslations.menuTitle(15, state.currentLanguage, isStudent: true),
                   ),
                   _buildNavItem(
                     5,
                     Icons.event_available_outlined,
                     Icons.event_available,
-                    'माझी उपस्थिती (Attendance)',
+                    AppTranslations.menuTitle(5, state.currentLanguage, isStudent: true),
                   ),
                   _buildNavItem(
                     6,
                     Icons.card_membership_outlined,
                     Icons.card_membership,
-                    'प्रगती पुस्तक (Report Card)',
+                    AppTranslations.menuTitle(6, state.currentLanguage, isStudent: true),
                   ),
                   _buildNavItem(
                     25,
                     Icons.badge_outlined,
                     Icons.badge,
-                    'डिजिटल ओळखपत्र (ID Card 🪪)',
+                    AppTranslations.menuTitle(25, state.currentLanguage, isStudent: true),
                   ),
                   _buildNavItem(
                     27,
                     Icons.menu_book_outlined,
                     Icons.menu_book,
-                    'ई-बुक्स व अभ्यासक्रम (E-Books 📚)',
+                    AppTranslations.menuTitle(27, state.currentLanguage, isStudent: true),
+                  ),
+                ] else if (state.currentUser?.isPeon == true) ...[
+                  _buildNavItem(
+                    0,
+                    Icons.dashboard_outlined,
+                    Icons.dashboard,
+                    AppTranslations.menuTitle(0, state.currentLanguage),
+                  ),
+                  _buildNavItem(
+                    27,
+                    Icons.menu_book_outlined,
+                    Icons.menu_book,
+                    AppTranslations.menuTitle(27, state.currentLanguage),
+                  ),
+                  _buildSectionHeader(context.tr('section_zp_registers')),
+                  _buildNavItem(
+                    21,
+                    Icons.inventory_outlined,
+                    Icons.inventory,
+                    AppTranslations.menuTitle(21, state.currentLanguage),
+                  ),
+                  _buildNavItem(
+                    22,
+                    Icons.local_library_outlined,
+                    Icons.local_library,
+                    AppTranslations.menuTitle(22, state.currentLanguage),
+                  ),
+                  _buildNavItem(
+                    24,
+                    Icons.folder_shared_outlined,
+                    Icons.folder_shared,
+                    AppTranslations.menuTitle(24, state.currentLanguage),
                   ),
                 ] else ...[
                   _buildNavItem(
                     0,
                     Icons.dashboard_outlined,
                     Icons.dashboard,
-                    'डॅशबोर्ड (Dashboard)',
+                    AppTranslations.menuTitle(0, state.currentLanguage),
                   ),
                   if (state.currentUser?.isAdmin ?? true)
                     _buildNavItem(
                       1,
                       Icons.tune_outlined,
                       Icons.tune,
-                      'सॉफ्टवेअर सेटिंग्ज (School Settings)',
+                      AppTranslations.menuTitle(1, state.currentLanguage),
                     ),
 
-                  _buildSectionHeader('शैक्षणिक व निकाल कामकाज (CCE Pro)'),
+                  _buildSectionHeader(context.tr('section_cce_pro')),
                   _buildNavItem(
                     2,
                     Icons.people_outline,
                     Icons.people,
-                    'विद्यार्थी यादी (Students)',
+                    AppTranslations.menuTitle(2, state.currentLanguage),
                   ),
                   _buildNavItem(
                     3,
                     Icons.calculate_outlined,
                     Icons.calculate,
-                    'आकारिक-संकलित गुणनोंद (Marks)',
+                    AppTranslations.menuTitle(3, state.currentLanguage),
                   ),
                   _buildNavItem(
                     4,
                     Icons.edit_note_outlined,
                     Icons.edit_note,
-                    'वर्णनात्मक नोंदी (Remarks)',
+                    AppTranslations.menuTitle(4, state.currentLanguage),
                   ),
                   _buildNavItem(
                     5,
                     Icons.event_available_outlined,
                     Icons.event_available,
-                    'माहेवार उपस्थिती (Attendance)',
+                    AppTranslations.menuTitle(5, state.currentLanguage),
                   ),
                   _buildNavItem(
                     6,
                     Icons.card_membership_outlined,
                     Icons.card_membership,
-                    'प्रगती पुस्तक (Progress Card)',
+                    AppTranslations.menuTitle(6, state.currentLanguage),
                   ),
                   _buildNavItem(
                     7,
                     Icons.table_chart_outlined,
                     Icons.table_chart,
-                    'निकाल पत्रक (Result Gazette)',
+                    AppTranslations.menuTitle(7, state.currentLanguage),
                   ),
                   _buildNavItem(
                     8,
                     Icons.badge_outlined,
                     Icons.badge,
-                    'ओळखपत्रे / बोनाफाईड (Certificates)',
+                    AppTranslations.menuTitle(8, state.currentLanguage),
                   ),
                   _buildNavItem(
                     9,
                     Icons.description_outlined,
                     Icons.description,
-                    'शाळा सोडल्याचा दाखला (L.C.)',
+                    AppTranslations.menuTitle(9, state.currentLanguage),
                   ),
                   _buildNavItem(
                     10,
                     Icons.menu_book_outlined,
                     Icons.menu_book,
-                    'रजिस्टर नं. १ उतारा (GR Extract)',
+                    AppTranslations.menuTitle(10, state.currentLanguage),
                   ),
                   _buildNavItem(
                     11,
                     Icons.history_edu_outlined,
                     Icons.history_edu,
-                    'वर्ष व वर्गनिहाय नोंद (Yearly Archive)',
+                    AppTranslations.menuTitle(11, state.currentLanguage),
                   ),
                   _buildNavItem(
                     12,
                     Icons.analytics_outlined,
                     Icons.analytics,
-                    'सांख्यिकी तक्ता (Statistics)',
+                    AppTranslations.menuTitle(12, state.currentLanguage),
                   ),
                   if (state.currentUser?.isAdmin ?? true)
                     _buildNavItem(
                       13,
                       Icons.upgrade_outlined,
                       Icons.upgrade,
-                      'वर्गोन्नती (Promotion)',
+                      AppTranslations.menuTitle(13, state.currentLanguage),
                     ),
                   if (state.currentUser?.isAdmin ?? true)
                     _buildNavItem(
                       14,
                       Icons.assignment_ind_outlined,
                       Icons.assignment_ind,
-                      'शिक्षक वाटप (Teacher Allocation)',
+                      AppTranslations.menuTitle(14, state.currentLanguage),
                     ),
                   _buildNavItem(
                     15,
                     Icons.phone_android_outlined,
                     Icons.phone_android,
-                    'विद्यार्थी-पालक ॲप (Portal 📱)',
+                    AppTranslations.menuTitle(15, state.currentLanguage),
                   ),
                   _buildNavItem(
                     16,
                     Icons.assignment_outlined,
                     Icons.assignment,
-                    'स्वाध्याय व परीक्षा (HW & Exams)',
+                    AppTranslations.menuTitle(16, state.currentLanguage),
                   ),
                   _buildNavItem(
                     27,
                     Icons.menu_book_outlined,
                     Icons.menu_book,
-                    'ई-पुस्तके व अभ्यासक्रम (E-Books 📚)',
+                    AppTranslations.menuTitle(27, state.currentLanguage),
                   ),
 
-                  _buildSectionHeader(
-                    '🏛️ जि.प. शाळा वैधानिक नोंदवह्या (ZP Statutory Registers)',
-                  ),
+                  _buildSectionHeader(context.tr('section_zp_registers')),
                   _buildNavItem(
                     17,
                     Icons.restaurant_menu_outlined,
                     Icons.restaurant_menu,
-                    'शालेय पोषण आहार (PM POSHAN 🍲)',
+                    AppTranslations.menuTitle(17, state.currentLanguage),
                   ),
                   _buildNavItem(
                     18,
                     Icons.auto_stories_outlined,
                     Icons.auto_stories,
-                    'मोफत पाठ्यपुस्तके व गणवेश (समग्र शिक्षा 📚)',
+                    AppTranslations.menuTitle(18, state.currentLanguage),
                   ),
                   _buildNavItem(
                     19,
                     Icons.assessment_outlined,
                     Icons.assessment,
-                    'मासिक उपस्थिती गोषवारा (Form A/B 📊)',
+                    AppTranslations.menuTitle(19, state.currentLanguage),
                   ),
                   _buildNavItem(
                     20,
                     Icons.groups_outlined,
                     Icons.groups,
-                    'शाळा व्यवस्थापन समिती (SMC ठराव वही 👥)',
+                    AppTranslations.menuTitle(20, state.currentLanguage),
                   ),
                   _buildNavItem(
                     21,
                     Icons.inventory_outlined,
                     Icons.inventory,
-                    'शालेय मृतसाठा नोंदवही (Dead Stock 🪑)',
+                    AppTranslations.menuTitle(21, state.currentLanguage),
                   ),
                   _buildNavItem(
                     22,
                     Icons.local_library_outlined,
                     Icons.local_library,
-                    'ग्रंथालय नोंदवही (Library Register 📖)',
+                    AppTranslations.menuTitle(22, state.currentLanguage),
                   ),
                   _buildNavItem(
                     23,
                     Icons.event_note_outlined,
                     Icons.event_note,
-                    'शिक्षक रजा व हालचाल वही (Service 📝)',
+                    AppTranslations.menuTitle(23, state.currentLanguage),
                   ),
                   _buildNavItem(
                     24,
                     Icons.folder_shared_outlined,
                     Icons.folder_shared,
-                    'आवक-जावक व आरोग्य (RBSK 🏥)',
+                    AppTranslations.menuTitle(24, state.currentLanguage),
                   ),
                   _buildNavItem(
                     25,
                     Icons.badge_outlined,
                     Icons.badge,
-                    'डिजिटल ओळखपत्रे (ID Cards 🪪)',
+                    AppTranslations.menuTitle(25, state.currentLanguage),
                   ),
                   _buildNavItem(
                     26,
                     Icons.cloud_sync_outlined,
                     Icons.cloud_sync,
-                    'सरळ व U-DISE+ सिंक (SARAL Sync 🔄)',
+                    AppTranslations.menuTitle(26, state.currentLanguage),
                   ),
                 ],
               ],
@@ -605,7 +650,9 @@ class AppSidebar extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              'नवीन अपडेट: v${state.availableUpdate!.latestVersion}',
+                              context.trParams('new_update_badge', {
+                                'version': state.availableUpdate!.latestVersion,
+                              }),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -638,8 +685,8 @@ class AppSidebar extends StatelessWidget {
                     Expanded(
                       child: Text(
                         state.isCloudConnected
-                            ? 'Supabase कनेक्टेड'
-                            : 'ऑफलाइन मोड (सुरक्षित)',
+                            ? context.tr('supabase_connected')
+                            : context.tr('offline_mode_safe'),
                         style: TextStyle(
                           color: state.isCloudConnected
                               ? AppColors.gradeA1
@@ -699,12 +746,12 @@ class AppSidebar extends StatelessWidget {
                                   );
                                 } else {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
+                                    SnackBar(
                                       content: Text(
-                                        'आपले सॉफ्टवेअर अद्ययावत आहे! (v1.0.0 Latest Version)',
+                                        '${context.trRead('software_up_to_date')} (v${AppUpdateService.currentVersion})',
                                       ),
                                       backgroundColor: AppColors.gradeA1,
-                                      duration: Duration(seconds: 2),
+                                      duration: const Duration(seconds: 2),
                                     ),
                                   );
                                 }
@@ -712,8 +759,8 @@ class AppSidebar extends StatelessWidget {
                             },
                       child: Text(
                         state.isCheckingUpdate
-                            ? 'तपासत आहे...'
-                            : 'अपडेट तपासा 🔄',
+                            ? context.tr('checking_update')
+                            : context.tr('check_update_btn'),
                         style: const TextStyle(
                           color: Color(0xFF93C5FD),
                           fontSize: 10,
@@ -778,20 +825,27 @@ class AppSidebar extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.logout, color: Color(0xFFDC2626)),
-            SizedBox(width: 8),
-            Text('लॉगआउट करा'),
+            const Icon(Icons.logout, color: Color(0xFFDC2626)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                ctx.tr('sidebar_logout_title'),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         content: Text(
-          'तुम्हाला खाते (${state.currentUser?.name}) मधून लॉगआउट करायचे आहे का?',
+          ctx.trParams('sidebar_logout_confirm', {
+            'name': state.currentUser?.name ?? '',
+          }),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('रद्द करा'),
+            child: Text(ctx.tr('cancel_short')),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -802,7 +856,7 @@ class AppSidebar extends StatelessWidget {
               backgroundColor: const Color(0xFFDC2626),
               foregroundColor: Colors.white,
             ),
-            child: const Text('लॉगआउट'),
+            child: Text(ctx.tr('logout_short')),
           ),
         ],
       ),

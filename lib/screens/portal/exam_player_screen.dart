@@ -7,12 +7,12 @@ import '../../providers/app_state_provider.dart';
 
 class ExamPlayerScreen extends StatefulWidget {
   final OnlineExamModel exam;
-  final StudentModel student;
+  final StudentModel? student;
 
   const ExamPlayerScreen({
     super.key,
     required this.exam,
-    required this.student,
+    this.student,
   });
 
   @override
@@ -29,8 +29,11 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _remainingSeconds = widget.exam.durationMinutes * 60;
-    _startTimer();
+    final mins = widget.exam.durationMinutes > 0 ? widget.exam.durationMinutes : 1;
+    _remainingSeconds = mins * 60;
+    if (widget.exam.questions.isNotEmpty) {
+      _startTimer();
+    }
   }
 
   void _startTimer() {
@@ -74,19 +77,21 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
 
     final totalMarks = widget.exam.totalMarks;
     final percentage = totalMarks > 0 ? (totalScore / totalMarks) * 100 : 0.0;
-    final isPassed = totalScore >= widget.exam.passingMarks;
+    final isPassed = totalScore >= widget.exam.passingMarks.clamp(0, totalMarks);
     final grade = ExamResultModel.calculateGrade(percentage);
 
+    final provider = context.read<AppStateProvider>();
+    final stu = widget.student;
     final result = ExamResultModel(
-      id: 'res_${widget.exam.id}_${widget.student.id}_${DateTime.now().millisecondsSinceEpoch}',
+      id: 'res_${widget.exam.id}_${stu?.id ?? 'practice'}_${DateTime.now().millisecondsSinceEpoch}',
       examId: widget.exam.id,
       examTitle: widget.exam.title,
-      studentId: widget.student.id,
-      studentName: widget.student.studentNameMr.isNotEmpty
-          ? widget.student.studentNameMr
-          : widget.student.studentNameEn,
-      standard: widget.student.standard,
-      division: widget.student.division,
+      studentId: stu?.id ?? 'practice',
+      studentName: stu != null
+          ? (stu.studentNameMr.isNotEmpty ? stu.studentNameMr : stu.studentNameEn)
+          : 'सराव',
+      standard: stu?.standard ?? widget.exam.standard,
+      division: stu?.division ?? '1',
       score: totalScore,
       totalMarks: totalMarks,
       percentage: percentage,
@@ -96,7 +101,12 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
       userAnswers: Map<int, int>.from(_selectedAnswers),
     );
 
-    context.read<AppStateProvider>().submitExamResult(result);
+    if (stu != null &&
+        stu.id != 'guest_student' &&
+        (provider.currentUser?.isStudent != true ||
+            stu.id == provider.currentStudent?.id)) {
+      provider.submitExamResult(result);
+    }
 
     setState(() {
       _isSubmitted = true;
@@ -246,14 +256,84 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final questions = widget.exam.questions;
-    final currentQ = questions[_currentIndex];
-    final isLast = _currentIndex == questions.length - 1;
+    if (questions.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.exam.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: const Color(0xFF1E88E5),
+          foregroundColor: Colors.white,
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.quiz_outlined, size: 52, color: Colors.grey.shade400),
+                const SizedBox(height: 12),
+                const Text(
+                  'या परीक्षेमध्ये कोणतेही प्रश्न उपलब्ध नाहीत.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back),
+                  label: const Text('पोर्टलवर परत जा'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.exam.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        backgroundColor: const Color(0xFF1E88E5),
-        foregroundColor: Colors.white,
+    final safeIndex = _currentIndex.clamp(0, questions.length - 1);
+    final currentQ = questions[safeIndex];
+    final isLast = safeIndex == questions.length - 1;
+
+    return PopScope(
+      canPop: _isSubmitted,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop || _isSubmitted) return;
+        final shouldLeave = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('परीक्षा अर्ध्यावर सोडायची का?'),
+            content: const Text('सबमिट न करता बाहेर गेल्यास आपली उत्तरे जतन होणार नाहीत.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('परीक्षा सुरू ठेवा'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('बाहेर पडा', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
+        if (shouldLeave == true && context.mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.exam.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          backgroundColor: const Color(0xFF1E88E5),
+          foregroundColor: Colors.white,
         actions: [
           if (!_isSubmitted)
             Container(
@@ -563,8 +643,11 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
                 ),
               ],
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
               children: [
                 OutlinedButton.icon(
                   onPressed: _currentIndex > 0
@@ -613,6 +696,7 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 

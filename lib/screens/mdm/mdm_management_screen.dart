@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/pdf_helper.dart';
 import '../../data/models/mdm_model.dart';
 import '../../providers/app_state_provider.dart';
 
@@ -24,7 +25,8 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
   final _primaryBeneficiariesCtrl = TextEditingController(text: '45');
   final _upperPrimaryBeneficiariesCtrl = TextEditingController(text: '38');
   String _selectedMenu = 'मूग डाळ खिचडी व सोयाबीन उसळ';
-  final _tastedByCtrl = TextEditingController(text: 'श्री. एस. आर. पाटील (मुख्याध्यापक)');
+  final _tastedByCtrl = TextEditingController();
+  bool _tastedByInitialized = false;
   String _tasteQuality = 'उत्कृष्ट व पौष्टिक';
   final _remarkCtrl = TextEditingController();
 
@@ -57,17 +59,55 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
+    if (state.currentUser?.isStudent == true) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('शालेय पोषण आहार (PM POSHAN / MDM)'),
+          backgroundColor: Colors.white,
+          elevation: 1,
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'विद्यार्थी / पालक खात्यासाठी शालेय पोषण आहार नोंदवही उपलब्ध नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (!_tastedByInitialized) {
+      final hm = '${state.school.headmasterPrefix} ${state.school.headmasterName}'.trim();
+      _tastedByCtrl.text = hm.isNotEmpty ? '$hm (मुख्याध्यापक)' : 'मुख्याध्यापक';
+      _tastedByInitialized = true;
+    }
+
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.restaurant_menu, color: Colors.amber, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'शालेय पोषण आहार (PM POSHAN / MDM)',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            const Icon(Icons.restaurant_menu, color: Colors.amber, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'शालेय पोषण आहार (PM POSHAN / MDM)',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 15 : 18),
+              ),
             ),
           ],
         ),
@@ -75,6 +115,8 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
         elevation: 1,
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: isMobile,
+          tabAlignment: isMobile ? TabAlignment.start : null,
           labelColor: AppColors.primary,
           unselectedLabelColor: Colors.grey,
           indicatorColor: AppColors.primary,
@@ -110,13 +152,20 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
     // Oil: Primary 5g, Upper Primary 7.5g
     final double calcOil = ((pCount * 0.005) + (upCount * 0.0075));
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Left Column: Daily Entry Form
-        SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 820;
+        final double formHeight = (constraints.maxHeight * 0.55).clamp(200.0, 600.0);
+        return Flex(
+          direction: isNarrow ? Axis.vertical : Axis.horizontal,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Left Column: Daily Entry Form
+            ConstrainedBox(
+              constraints: isNarrow
+                  ? BoxConstraints(maxWidth: constraints.maxWidth, maxHeight: formHeight)
+                  : const BoxConstraints(minWidth: 400, maxWidth: 420),
+              child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Card(
               elevation: 2,
@@ -137,9 +186,11 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
                           children: [
                             Icon(Icons.edit_calendar, color: AppColors.primary, size: 20),
                             SizedBox(width: 8),
-                            Text(
-                              'आजची पोषण आहार नोंद',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                            Flexible(
+                              child: Text(
+                                'आजची पोषण आहार नोंद',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                              ),
                             ),
                           ],
                         ),
@@ -361,24 +412,34 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
         // Right Column: Attendance History Table
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.all(isNarrow ? 10 : 16),
             child: Card(
               elevation: 2,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(isNarrow ? 12 : 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
                       children: [
-                        const Icon(Icons.history, color: AppColors.primary),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'दैनिक पोषण आहार नोंदवही (मागील नोंदी)',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.history, color: AppColors.primary),
+                            SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'दैनिक पोषण आहार नोंदवही (मागील नोंदी)',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
                         ),
-                        const Spacer(),
                         Chip(
                           label: Text('एकूण नोंदी: ${state.mdmAttendanceList.length}'),
                           backgroundColor: Colors.blue.shade50,
@@ -394,18 +455,21 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
                               separatorBuilder: (_, __) => const Divider(height: 1),
                               itemBuilder: (context, index) {
                                 final item = state.mdmAttendanceList[index];
+                                final canDelete = state.currentUser?.isPeon != true;
                                 return ListTile(
                                   leading: CircleAvatar(
                                     backgroundColor: Colors.amber.shade100,
                                     child: const Icon(Icons.lunch_dining, color: Colors.orange),
                                   ),
-                                  title: Row(
+                                  title: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
                                       Text(
                                         DateFormat('dd-MM-yyyy').format(item.date),
                                         style: const TextStyle(fontWeight: FontWeight.bold),
                                       ),
-                                      const SizedBox(width: 12),
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                         decoration: BoxDecoration(
@@ -423,13 +487,40 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
                                     'लाभार्थी: ${item.totalBeneficiaries} (इ.१-५: ${item.primaryBeneficiaries}, इ.६-८: ${item.upperPrimaryBeneficiaries}) | तांदूळ: ${item.riceUsedKg} kg | चव तपासणी: ${item.tastedBy}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
-                                  trailing: IconButton(
-                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                                    tooltip: 'हटवा',
-                                    onPressed: () async {
-                                      await state.deleteMdmDailyAttendance(item.id);
-                                    },
-                                  ),
+                                  trailing: canDelete
+                                      ? IconButton(
+                                          icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                          tooltip: 'हटवा',
+                                          onPressed: () async {
+                                            final confirm = await showDialog<bool>(
+                                              context: context,
+                                              builder: (ctx) => AlertDialog(
+                                                title: const Text('नोंद हटवा?'),
+                                                content: Text(
+                                                  '${DateFormat("dd-MM-yyyy").format(item.date)} ची पोषण आहार नोंद कायमची हटवायची का?',
+                                                ),
+                                                actions: [
+                                                  TextButton(
+                                                    onPressed: () => Navigator.pop(ctx, false),
+                                                    child: const Text('रद्द करा'),
+                                                  ),
+                                                  ElevatedButton(
+                                                    style: ElevatedButton.styleFrom(
+                                                      backgroundColor: Colors.red,
+                                                      foregroundColor: Colors.white,
+                                                    ),
+                                                    onPressed: () => Navigator.pop(ctx, true),
+                                                    child: const Text('हटवा'),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                            if (confirm == true) {
+                                              await state.deleteMdmDailyAttendance(item.id);
+                                            }
+                                          },
+                                        )
+                                      : null,
                                 );
                               },
                             ),
@@ -440,7 +531,9 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
             ),
           ),
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -448,25 +541,36 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
   // TAB 2: धान्य व किराणा साठा नोंदवही
   // ==========================================
   Widget _buildStockRegisterTab(BuildContext context, AppStateProvider state) {
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isMobile ? 10 : 16),
       child: Card(
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.all(isMobile ? 12 : 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
-                  const Icon(Icons.inventory, color: AppColors.primary),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'शालेय पोषण आहार धान्य व किराणा साठा नोंदवही (Stock Register)',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.inventory, color: AppColors.primary),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'शालेय पोषण आहार धान्य व किराणा साठा नोंदवही (Stock Register)',
+                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ),
-                  const Spacer(),
                   ElevatedButton.icon(
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('नवीन आवक नोंदवा'),
@@ -545,7 +649,7 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
   void _showAddStockDialog(BuildContext context, AppStateProvider state) {
     String selectedItem = 'तांदूळ (शासकीय पुरवठा)';
     final receivedCtrl = TextEditingController(text: '50');
-    final challanCtrl = TextEditingController(text: 'CH-2025/');
+    final challanCtrl = TextEditingController(text: 'CH-${DateTime.now().year}/');
     String unit = 'किलो';
 
     showDialog(
@@ -556,51 +660,54 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
             children: [
               Icon(Icons.add_shopping_cart, color: Colors.teal),
               SizedBox(width: 8),
-              Text('नवीन आवक साठा नोंदवा'),
+              Flexible(child: Text('नवीन आवक साठा नोंदवा')),
             ],
           ),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: selectedItem,
-                  decoration: const InputDecoration(labelText: 'वस्तूचे नाव', border: OutlineInputBorder()),
-                  items: [
-                    'तांदूळ (शासकीय पुरवठा)',
-                    'मूग डाळ',
-                    'मटकी / चवळी',
-                    'खाद्यतेल (फोर्टिफाइड)',
-                    'आयोडिनयुक्त मीठ व मसाले',
-                  ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() {
-                        selectedItem = val;
-                        unit = val.contains('तेल') ? 'लिटर' : 'किलो';
-                      });
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: receivedCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'प्राप्त प्रमाण ($unit)',
-                    border: const OutlineInputBorder(),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<String>(
+                    value: selectedItem,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'वस्तूचे नाव', border: OutlineInputBorder()),
+                    items: [
+                      'तांदूळ (शासकीय पुरवठा)',
+                      'मूग डाळ',
+                      'मटकी / चवळी',
+                      'खाद्यतेल (फोर्टिफाइड)',
+                      'आयोडिनयुक्त मीठ व मसाले',
+                    ].map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        setDialogState(() {
+                          selectedItem = val;
+                          unit = val.contains('तेल') ? 'लिटर' : 'किलो';
+                        });
+                      }
+                    },
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: challanCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'चलन / पावती क्र.',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: receivedCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: 'प्राप्त प्रमाण ($unit)',
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: challanCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'चलन / पावती क्र.',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -608,7 +715,16 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
               onPressed: () async {
-                final qty = double.tryParse(receivedCtrl.text) ?? 0.0;
+                final qty = double.tryParse(receivedCtrl.text.trim()) ?? 0.0;
+                if (qty <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('कृपया वैध प्राप्त प्रमाण (0 पेक्षा जास्त) नोंदवा.'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
                 final existing = state.mdmStockList.firstWhere(
                   (s) => s.itemName == selectedItem,
                   orElse: () => MdmStockItemModel(
@@ -628,7 +744,7 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
                   openingStock: existing.openingStock,
                   receivedStock: existing.receivedStock + qty,
                   consumedStock: existing.consumedStock,
-                  batchOrChallanNo: challanCtrl.text,
+                  batchOrChallanNo: challanCtrl.text.trim(),
                 );
 
                 await state.addOrUpdateMdmStock(updated);
@@ -639,40 +755,57 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      receivedCtrl.dispose();
+      challanCtrl.dispose();
+    });
   }
 
   // ==========================================
   // TAB 3: मासिक बिल व ताळेबंद (Cooking Cost Bill)
   // ==========================================
   Widget _buildMonthlyBillsTab(BuildContext context, AppStateProvider state) {
+    final canManageBills = state.currentUser?.isPeon != true;
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
+
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isMobile ? 10 : 16),
       child: Column(
         children: [
           // Top action bar
           Card(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Row(
+              padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 20, vertical: 12),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
-                  const Icon(Icons.calculate, color: AppColors.primary),
-                  const SizedBox(width: 10),
-                  const Text(
-                    'शालेय पोषण आहार मासिक बिल व ताळेबंद (Monthly MDM Bills)',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.calculate, color: AppColors.primary),
+                      SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'शालेय पोषण आहार मासिक बिल व ताळेबंद (Monthly MDM Bills)',
+                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ),
-                  const Spacer(),
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.post_add),
-                    label: const Text('चालू महिन्याचे नवीन बिल तयार करा'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                  if (canManageBills)
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.post_add),
+                      label: const Text('चालू महिन्याचे नवीन बिल तयार करा'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => _generateNewBillModal(context, state),
                     ),
-                    onPressed: () => _generateNewBillModal(context, state),
-                  ),
                 ],
               ),
             ),
@@ -690,54 +823,70 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
                   margin: const EdgeInsets.only(bottom: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.all(isMobile ? 12 : 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 8,
                           children: [
-                            CircleAvatar(
-                              backgroundColor: Colors.blue.shade100,
-                              child: Text('${bill.month}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            ),
-                            const SizedBox(width: 12),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  'माहे: ${bill.monthNameMarathi} ${bill.year}',
-                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                CircleAvatar(
+                                  backgroundColor: Colors.blue.shade100,
+                                  child: Text('${bill.month}', style: const TextStyle(fontWeight: FontWeight.bold)),
                                 ),
-                                Text(
-                                  'कामाचे दिवस: ${bill.workingDays} | स्वयंपाकी: ${bill.cookName}',
-                                  style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'माहे: ${bill.monthNameMarathi} ${bill.year}',
+                                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                                      ),
+                                      Text(
+                                        'कामाचे दिवस: ${bill.workingDays} | स्वयंपाकी: ${bill.cookName}',
+                                        style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ],
                             ),
-                            const Spacer(),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: bill.status == 'मंजूर' ? Colors.green.shade100 : Colors.orange.shade100,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'स्थिती: ${bill.status}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: bill.status == 'मंजूर' ? Colors.green.shade900 : Colors.orange.shade900,
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: bill.status == 'मंजूर' ? Colors.green.shade100 : Colors.orange.shade100,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    'स्थिती: ${bill.status}',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: bill.status == 'मंजूर' ? Colors.green.shade900 : Colors.orange.shade900,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            ElevatedButton.icon(
-                              icon: const Icon(Icons.print, size: 16),
-                              label: const Text('अधिकृत बिल प्रिंट'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.indigo,
-                                foregroundColor: Colors.white,
-                              ),
-                              onPressed: () => _printMdmBill(state, bill),
+                                ElevatedButton.icon(
+                                  icon: const Icon(Icons.print, size: 16),
+                                  label: const Text('अधिकृत बिल प्रिंट'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: Colors.indigo,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () => _printMdmBill(state, bill),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -808,150 +957,198 @@ class _MdmManagementScreenState extends State<MdmManagementScreen>
 
   void _generateNewBillModal(BuildContext context, AppStateProvider state) {
     int month = DateTime.now().month;
-    int year = DateTime.now().year;
-    final workingDaysCtrl = TextEditingController(text: '24');
-    final pDaysCtrl = TextEditingController(text: '1080');
-    final upDaysCtrl = TextEditingController(text: '912');
+    final int year = DateTime.now().year;
+    final workingDaysCtrl = TextEditingController(text: '0');
+    final pDaysCtrl = TextEditingController(text: '0');
+    final upDaysCtrl = TextEditingController(text: '0');
     final pRateCtrl = TextEditingController(text: '5.45');
     final upRateCtrl = TextEditingController(text: '8.17');
     final cookHonorariumCtrl = TextEditingController(text: '2500');
-    final cookNameCtrl = TextEditingController(text: 'सौ. लताबाई शिंदे (स्वयंपाकी)');
+    final defaultCook = state.mdmBillsList.isNotEmpty
+        ? state.mdmBillsList.first.cookName
+        : 'स्वयंपाकी / मदतनीस';
+    final cookNameCtrl = TextEditingController(text: defaultCook);
+
+    void syncMonthStats(int m) {
+      final matching = state.mdmAttendanceList
+          .where((e) => e.date.month == m && e.date.year == year)
+          .toList();
+      workingDaysCtrl.text = '${matching.length}';
+      pDaysCtrl.text =
+          '${matching.fold<int>(0, (sum, e) => sum + e.primaryBeneficiaries)}';
+      upDaysCtrl.text =
+          '${matching.fold<int>(0, (sum, e) => sum + e.upperPrimaryBeneficiaries)}';
+    }
+
+    syncMonthStats(month);
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.receipt, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('मासिक पोषण आहार बिल तयार करा'),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        value: month,
-                        decoration: const InputDecoration(labelText: 'महिना', border: OutlineInputBorder()),
-                        items: List.generate(12, (i) => i + 1)
-                            .map((m) => DropdownMenuItem(value: m, child: Text('महिना $m')))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) month = val;
-                        },
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.receipt, color: AppColors.primary),
+              SizedBox(width: 8),
+              Flexible(child: Text('मासिक पोषण आहार बिल तयार करा')),
+            ],
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: month,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'महिना', border: OutlineInputBorder()),
+                          items: List.generate(12, (i) => i + 1)
+                              .map((m) => DropdownMenuItem(value: m, child: Text('महिना $m')))
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                month = val;
+                                syncMonthStats(month);
+                              });
+                            }
+                          },
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: workingDaysCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'शासकीय कामकाजाचे दिवस', border: OutlineInputBorder()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: workingDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'शासकीय कामकाजाचे दिवस', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: pDaysCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'इ. १-५ एकूण पट-दिवस', border: OutlineInputBorder()),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: pDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'इ. १-५ एकूण पट-दिवस', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: pRateCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'प्राथमिक दर (रु.)', border: OutlineInputBorder()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: pRateCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'प्राथमिक दर (रु.)', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: upDaysCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'इ. ६-८ एकूण पट-दिवस', border: OutlineInputBorder()),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: upDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'इ. ६-८ एकूण पट-दिवस', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: upRateCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'उच्च प्रा. दर (रु.)', border: OutlineInputBorder()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: upRateCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'उच्च प्रा. दर (रु.)', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: cookHonorariumCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'स्वयंपाकी मानधन (रु.)', border: OutlineInputBorder()),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: cookHonorariumCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'स्वयंपाकी मानधन (रु.)', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: cookNameCtrl,
-                        decoration: const InputDecoration(labelText: 'स्वयंपाकी / मदतनीस नाव', border: OutlineInputBorder()),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: cookNameCtrl,
+                          decoration: const InputDecoration(labelText: 'स्वयंपाकी / मदतनीस नाव', border: OutlineInputBorder()),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ],
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+              onPressed: () async {
+                final wd = int.tryParse(workingDaysCtrl.text.trim()) ?? 0;
+                final pDays = int.tryParse(pDaysCtrl.text.trim()) ?? 0;
+                final upDays = int.tryParse(upDaysCtrl.text.trim()) ?? 0;
+                final pRate = double.tryParse(pRateCtrl.text.trim()) ?? 5.45;
+                final upRate = double.tryParse(upRateCtrl.text.trim()) ?? 8.17;
+                final cookHon = double.tryParse(cookHonorariumCtrl.text.trim()) ?? 0.0;
+                if (wd <= 0 || (pDays <= 0 && upDays <= 0)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('कृपया कामकाजाचे दिवस व पट-दिवस संख्या तपासा.'),
+                      backgroundColor: Colors.red,
+                    ),
+                  );
+                  return;
+                }
+                final bill = MdmMonthlyBillModel(
+                  id: 'bill_${month}_$year',
+                  month: month,
+                  year: year,
+                  workingDays: wd,
+                  totalPrimaryStudentDays: pDays,
+                  totalUpperPrimaryStudentDays: upDays,
+                  primaryCookingCostRate: pRate,
+                  upperPrimaryCookingCostRate: upRate,
+                  cookHonorarium: cookHon,
+                  cookName: cookNameCtrl.text.trim().isEmpty ? 'स्वयंपाकी / मदतनीस' : cookNameCtrl.text.trim(),
+                  status: 'तयार',
+                  generatedDate: DateTime.now(),
+                );
+                await state.saveMdmMonthlyBill(bill);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('बिल तयार करा'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-            onPressed: () async {
-              final bill = MdmMonthlyBillModel(
-                id: 'bill_${month}_$year',
-                month: month,
-                year: year,
-                workingDays: int.tryParse(workingDaysCtrl.text) ?? 24,
-                totalPrimaryStudentDays: int.tryParse(pDaysCtrl.text) ?? 0,
-                totalUpperPrimaryStudentDays: int.tryParse(upDaysCtrl.text) ?? 0,
-                primaryCookingCostRate: double.tryParse(pRateCtrl.text) ?? 5.45,
-                upperPrimaryCookingCostRate: double.tryParse(upRateCtrl.text) ?? 8.17,
-                cookHonorarium: double.tryParse(cookHonorariumCtrl.text) ?? 2500.0,
-                cookName: cookNameCtrl.text,
-                status: 'तयार',
-                generatedDate: DateTime.now(),
-              );
-              await state.saveMdmMonthlyBill(bill);
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('बिल तयार करा'),
-          ),
-        ],
       ),
-    );
+    ).whenComplete(() {
+      workingDaysCtrl.dispose();
+      pDaysCtrl.dispose();
+      upDaysCtrl.dispose();
+      pRateCtrl.dispose();
+      upRateCtrl.dispose();
+      cookHonorariumCtrl.dispose();
+      cookNameCtrl.dispose();
+    });
   }
 
   // PDF / Print Generation for Official ZP MDM Bill
   Future<void> _printMdmBill(AppStateProvider state, MdmMonthlyBillModel bill) async {
-    final pdf = pw.Document();
+    final theme = await PdfHelper.buildTheme();
+    final pdf = pw.Document(theme: theme);
     final school = state.school;
 
     pdf.addPage(

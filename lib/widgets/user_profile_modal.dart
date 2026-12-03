@@ -20,10 +20,18 @@ class UserProfileModal extends StatelessWidget {
     } else {
       return showDialog(
         context: context,
-        builder: (ctx) => const Dialog(
+        builder: (ctx) => Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: EdgeInsets.all(24),
-          child: _UserProfileContent(isDialog: true),
+          insetPadding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 440,
+              maxHeight: MediaQuery.of(ctx).size.height * 0.9,
+            ),
+            child: const SingleChildScrollView(
+              child: _UserProfileContent(isDialog: true),
+            ),
+          ),
         ),
       );
     }
@@ -216,13 +224,15 @@ class _UserProfileContent extends StatelessWidget {
                         child: Text(
                           user?.isSuperAdmin == true
                               ? context.tr('role_superadmin')
-                              : user?.isAdmin == true
-                                  ? context.tr('role_admin')
-                                  : user?.isHeadmaster == true
-                                      ? context.tr('role_headmaster')
+                              : user?.isHeadmaster == true
+                                  ? context.tr('role_headmaster')
+                                  : user?.isAdmin == true
+                                      ? context.tr('role_admin')
                                       : user?.isTeacher == true
                                           ? context.tr('role_teacher')
-                                          : context.tr('role_student'),
+                                          : user?.isPeon == true
+                                              ? context.tr('role_peon')
+                                              : context.tr('role_student'),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,
@@ -234,7 +244,12 @@ class _UserProfileContent extends StatelessWidget {
                       Text(
                         user?.isAdmin == true
                             ? context.tr('all_classes_access')
-                            : (user?.allocationSummary ?? ''),
+                            : (user?.isStudent == true && state.currentStudent != null
+                                ? '${context.trParams('portal_std_badge', {
+                                    'std': '${state.currentStudent!.standard}',
+                                    'div': state.currentStudent!.division,
+                                  })} • GR: ${state.currentStudent!.grNo}'
+                                : (user?.localizedAllocationSummary(currentLang) ?? '')),
                         style: const TextStyle(
                           color: Colors.white70,
                           fontSize: 10.5,
@@ -288,11 +303,7 @@ class _UserProfileContent extends StatelessWidget {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(
                           content: Text(
-                            code == 'mr'
-                                ? 'भाषा मराठीमध्ये बदलली आहे.'
-                                : code == 'en'
-                                    ? 'Language set to English.'
-                                    : 'भाषा हिंदी में बदली गई है।',
+                            AppTranslations.tr('language_changed_toast', code),
                           ),
                           duration: const Duration(seconds: 2),
                           behavior: SnackBarBehavior.floating,
@@ -411,7 +422,7 @@ class _UserProfileContent extends StatelessWidget {
                       child: Text(
                         state.school.schoolName.isNotEmpty
                             ? state.school.schoolName
-                            : 'जिल्हा परिषद शाळा',
+                            : context.tr('default_school_name'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -428,11 +439,14 @@ class _UserProfileContent extends StatelessWidget {
                   children: [
                     const Icon(Icons.pin_outlined, size: 15, color: AppColors.textMuted),
                     const SizedBox(width: 8),
-                    Text(
-                      '${context.tr('udise_code')}: ${state.school.udiseCode.isNotEmpty ? state.school.udiseCode : '27250000000'}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
+                    Expanded(
+                      child: Text(
+                        '${context.tr('udise_code')}: ${state.school.udiseCode.isNotEmpty ? state.school.udiseCode : '27250000000'}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ),
                   ],
@@ -482,9 +496,12 @@ class _UserProfileContent extends StatelessWidget {
           children: [
             const Icon(Icons.logout, color: Color(0xFFDC2626)),
             const SizedBox(width: 10),
-            Text(
-              ctx.tr('logout_confirm_title'),
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Expanded(
+              child: Text(
+                ctx.tr('logout_confirm_title'),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),

@@ -44,5 +44,5 @@ void main() {
 
     // Allow pending update timer to fire
     await tester.pump(const Duration(seconds: 4));
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

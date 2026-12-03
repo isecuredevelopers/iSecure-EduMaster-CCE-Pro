@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -132,6 +133,51 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
     _supabaseKeyCtrl = TextEditingController(text: state.supabaseAnonKey);
   }
 
+  void _syncControllersFromState() {
+    final state = context.read<AppStateProvider>();
+    final s = state.school;
+    final wd = state.workingDays;
+    _nameCtrl.text = s.schoolName;
+    _sansthaCtrl.text = s.sansthaName;
+    _udiseCtrl.text = s.udiseCode;
+    _boardCtrl.text = s.board;
+    _mediumCtrl.text = s.medium;
+    _clusterCtrl.text = s.cluster;
+    _talukaCtrl.text = s.blockTaluka;
+    _districtCtrl.text = s.district;
+    _addressCtrl.text = s.address;
+    _pincodeCtrl.text = s.pincode;
+    _phoneCtrl.text = s.contactPhone;
+    _emailCtrl.text = s.schoolEmail;
+    _hmNameCtrl.text = s.headmasterName;
+    _hmMobileCtrl.text = s.headmasterMobile;
+    _logoUrlCtrl.text = s.logoUrl ?? '';
+    _reopeningMsgCtrl.text = state.currentYear.reopeningMessage;
+    _junCtrl.text = wd.jun.toString();
+    _julCtrl.text = wd.jul.toString();
+    _augCtrl.text = wd.aug.toString();
+    _sepCtrl.text = wd.sep.toString();
+    _octCtrl.text = wd.oct.toString();
+    _novCtrl.text = wd.nov.toString();
+    _decCtrl.text = wd.dec.toString();
+    _janCtrl.text = wd.jan.toString();
+    _febCtrl.text = wd.feb.toString();
+    _marCtrl.text = wd.mar.toString();
+    _aprCtrl.text = wd.apr.toString();
+    _softwareTitleCtrl.text = s.softwareTitle;
+    _softwareLogoUrlCtrl.text = (s.softwareLogoUrl != null && s.softwareLogoUrl!.isNotEmpty)
+        ? s.softwareLogoUrl!
+        : 'assets/images/isecure_favicon.png';
+    _vendorNameCtrl.text = s.vendorName;
+    _vendorContactCtrl.text = s.vendorContact;
+    _vendorEmailCtrl.text = s.vendorEmail;
+    _licenseKeyCtrl.text = s.licenseKey;
+    _licenseExpiryCtrl.text = s.licenseExpiryDate;
+    _minPassingCtrl.text = s.minPassingPercentage.toString();
+    _supabaseUrlCtrl.text = state.supabaseUrl;
+    _supabaseKeyCtrl.text = state.supabaseAnonKey;
+  }
+
   @override
   void dispose() {
     _tabController.dispose();
@@ -236,8 +282,8 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
     state.updateWorkingDays(updatedWd);
 
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('सर्व सेटिंग्ज व शाळा माहिती यशस्वीरित्या जतन केली!'),
+      SnackBar(
+        content: Text(context.trRead('settings_saved_toast')),
         backgroundColor: AppColors.gradeA1,
       ),
     );
@@ -310,7 +356,18 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
     }
   }
 
-  Future<void> _pickLogoFromPc() async {
+  Future<void> _pickLogoInto(TextEditingController targetCtrl, String successMsg) async {
+    if (kIsWeb || !Platform.isWindows) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('संगणकावरून लोगो निवडण्याची सुविधा फक्त Windows डेस्कटॉपवर उपलब्ध आहे. कृपया नमुना बोधचिन्ह किंवा URL वापरा.'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+      return;
+    }
     try {
       final scriptPath = 'scripts\\pick_image.ps1';
       final result = await Process.run('powershell', [
@@ -325,12 +382,12 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
           final ext = pickedPath.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
           final base64Image = 'data:image/$ext;base64,${base64Encode(bytes)}';
           setState(() {
-            _logoUrlCtrl.text = base64Image;
+            targetCtrl.text = base64Image;
           });
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('शाळेचा लोगो यशस्वीरित्या निवडला! सेव्ह करण्यासाठी वरील "सर्व बदल सेव्ह करा" दाबा.'),
+              SnackBar(
+                content: Text(successMsg),
                 backgroundColor: AppColors.gradeA1,
               ),
             );
@@ -341,6 +398,11 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
       debugPrint('Logo pick error: $e');
     }
   }
+
+  Future<void> _pickLogoFromPc() => _pickLogoInto(
+        _logoUrlCtrl,
+        'शाळेचा लोगो यशस्वीरित्या निवडला! सेव्ह करण्यासाठी वरील "सर्व बदल सेव्ह करा" दाबा.',
+      );
 
   void _selectPresetLogo(String logoData) {
     setState(() {
@@ -366,37 +428,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
     );
   }
 
-  Future<void> _pickSoftwareLogoFromPc() async {
-    try {
-      final scriptPath = 'scripts\\pick_image.ps1';
-      final result = await Process.run('powershell', [
-        '-ExecutionPolicy', 'Bypass',
-        '-File', scriptPath,
-      ]);
-      final pickedPath = result.stdout.toString().trim();
-      if (pickedPath.isNotEmpty) {
-        final file = File(pickedPath);
-        if (await file.exists()) {
-          final bytes = await file.readAsBytes();
-          final ext = pickedPath.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
-          final base64Image = 'data:image/$ext;base64,${base64Encode(bytes)}';
-          setState(() {
-            _softwareLogoUrlCtrl.text = base64Image;
-          });
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('सॉफ्टवेअर ब्रँड लोगो व फेव्हिकॉन निवडला! सेव्ह करण्यासाठी वरील "सर्व बदल सेव्ह करा" दाबा.'),
-                backgroundColor: AppColors.gradeA1,
-              ),
-            );
-          }
-        }
-      }
-    } catch (e) {
-      debugPrint('Software logo pick error: $e');
-    }
-  }
+  Future<void> _pickSoftwareLogoFromPc() => _pickLogoInto(
+        _softwareLogoUrlCtrl,
+        'सॉफ्टवेअर ब्रँड लोगो व फेव्हिकॉन निवडला! सेव्ह करण्यासाठी वरील "सर्व बदल सेव्ह करा" दाबा.',
+      );
 
   void _resetSoftwareLogoToDefault() {
     setState(() {
@@ -505,6 +540,9 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
               if (ctx.mounted) Navigator.pop(ctx);
               if (ok) {
                 if (mounted) {
+                  setState(() {
+                    _syncControllersFromState();
+                  });
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text('डेटा यशस्वीरित्या रिस्टोअर झाला!'),
@@ -591,8 +629,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
               if (ctx.mounted) Navigator.pop(ctx);
               if (mounted) {
                 setState(() {
-                  _nameCtrl.text = state.school.schoolName;
-                  _sansthaCtrl.text = state.school.sansthaName;
+                  _syncControllersFromState();
                 });
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -610,6 +647,16 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
   }
 
   void _unlockSuperAdmin() {
+    final state = context.read<AppStateProvider>();
+    if (!state.isSuperAdminOrTestContext) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('केवळ Superadmin खात्यास या विभागात प्रवेश करण्याची परवानगी आहे.'),
+          backgroundColor: AppColors.gradeD,
+        ),
+      );
+      return;
+    }
     final pin = _superAdminPinCtrl.text.trim();
     if (pin == 'Admin@1998') {
       setState(() {
@@ -830,12 +877,38 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final currentUser = context.watch<AppStateProvider>().currentUser;
+    if (currentUser != null && !currentUser.isAdmin) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 48, color: AppColors.gradeD),
+                SizedBox(height: 12),
+                Text(
+                  'सॉफ्टवेअर सेटिंग्ज केवळ प्रशासक / मुख्याध्यापक यांच्यासाठी राखीव आहेत.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
-          'iSecure EduMaster - शाळा व सॉफ्टवेअर सेटिंग्ज',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        title: Text(
+          'iSecure EduMaster - ${context.tr('school_settings')}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         actions: [
           if (_isSuperAdminUnlocked) ...[
@@ -846,11 +919,14 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: AppColors.gradeA1),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.security, size: 16, color: AppColors.gradeA1),
-                  SizedBox(width: 6),
-                  Text('सुपर ॲडमिन मोड सक्रिय', style: TextStyle(color: AppColors.gradeA1, fontSize: 12, fontWeight: FontWeight.bold)),
+                  const Icon(Icons.security, size: 16, color: AppColors.gradeA1),
+                  const SizedBox(width: 6),
+                  Text(
+                    context.tr('settings_superadmin_active'),
+                    style: const TextStyle(color: AppColors.gradeA1, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
                 ],
               ),
             ),
@@ -858,7 +934,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
             OutlinedButton.icon(
               onPressed: _lockSuperAdmin,
               icon: const Icon(Icons.lock, size: 14, color: AppColors.gradeD),
-              label: const Text('लॉक करा', style: TextStyle(color: AppColors.gradeD, fontSize: 11)),
+              label: Text(
+                context.tr('settings_lock_btn'),
+                style: const TextStyle(color: AppColors.gradeD, fontSize: 11),
+              ),
               style: OutlinedButton.styleFrom(side: const BorderSide(color: AppColors.gradeD)),
             ),
             const SizedBox(width: 10),
@@ -872,7 +951,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                 );
               },
               icon: const Icon(Icons.assignment_ind, size: 16, color: Color(0xFF4F46E5)),
-              label: const Text('शिक्षक वर्ग वाटप', style: TextStyle(color: Color(0xFF4F46E5), fontSize: 12, fontWeight: FontWeight.bold)),
+              label: Text(
+                context.tr('settings_teacher_alloc_btn'),
+                style: const TextStyle(color: Color(0xFF4F46E5), fontSize: 12, fontWeight: FontWeight.bold),
+              ),
               style: OutlinedButton.styleFrom(
                 side: const BorderSide(color: Color(0xFFC7D2FE)),
                 backgroundColor: const Color(0xFFEEF2FF),
@@ -885,7 +967,7 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
             child: ElevatedButton.icon(
               onPressed: _saveAllSettings,
               icon: const Icon(Icons.save, size: 18),
-              label: const Text('सर्व बदल सेव्ह करा (Save All Settings)'),
+              label: Text(context.tr('settings_save_all_btn')),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -901,16 +983,20 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
           indicatorColor: AppColors.primary,
           indicatorWeight: 3,
           tabs: [
-            const Tab(icon: Icon(Icons.school, size: 18), text: 'शाळा माहिती (School Profile)'),
-            const Tab(icon: Icon(Icons.calendar_month, size: 18), text: 'शैक्षणिक वर्ष व कामाचे दिवस'),
-            const Tab(icon: Icon(Icons.rule, size: 18), text: 'CCE भारांश व ९-श्रेणी'),
+            Tab(icon: const Icon(Icons.school, size: 18), text: context.tr('settings_tab_profile')),
+            Tab(icon: const Icon(Icons.calendar_month, size: 18), text: context.tr('settings_tab_year_days')),
+            Tab(icon: const Icon(Icons.rule, size: 18), text: context.tr('settings_tab_cce')),
             Tab(
               icon: Icon(_isSuperAdminUnlocked ? Icons.verified_user : Icons.lock, size: 18, color: _isSuperAdminUnlocked ? AppColors.gradeA1 : AppColors.accent),
-              text: _isSuperAdminUnlocked ? 'ब्रँडिंग व परवाना' : 'ब्रँडिंग व परवाना 🔒',
+              text: _isSuperAdminUnlocked
+                  ? context.tr('settings_tab_branding')
+                  : '${context.tr('settings_tab_branding')} 🔒',
             ),
             Tab(
               icon: Icon(_isSuperAdminUnlocked ? Icons.storage : Icons.lock, size: 18, color: _isSuperAdminUnlocked ? AppColors.gradeA1 : AppColors.accent),
-              text: _isSuperAdminUnlocked ? 'बॅकअप व रिसेट' : 'बॅकअप व रिसेट 🔒',
+              text: _isSuperAdminUnlocked
+                  ? context.tr('settings_tab_backup')
+                  : '${context.tr('settings_tab_backup')} 🔒',
             ),
             Tab(
               icon: Icon(_isSuperAdminUnlocked ? Icons.cloud_sync : Icons.lock, size: 18, color: _isSuperAdminUnlocked ? AppColors.gradeA1 : AppColors.accent),
@@ -1433,31 +1519,35 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                     ],
                   ),
                   const Divider(height: 24),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: state.currentYear.id,
-                          decoration: const InputDecoration(
-                            labelText: 'सक्रिय वर्ष निवडा (Current Active Year)',
-                            prefixIcon: Icon(Icons.date_range),
-                          ),
-                          items: years.map((y) {
-                            return DropdownMenuItem<String>(
-                              value: y.id,
-                              child: Text('शैक्षणिक वर्ष: ${y.yearName} ${y.isActive ? '(सक्रिय)' : ''}'),
-                            );
-                          }).toList(),
-                          onChanged: (newId) {
-                            if (newId != null) {
-                              final yr = years.firstWhere((y) => y.id == newId);
-                              state.setCurrentYear(yr);
-                            }
-                          },
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final yearDropdown = DropdownButtonFormField<String>(
+                        value: state.currentYear.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'सक्रिय वर्ष निवडा (Current Active Year)',
+                          prefixIcon: Icon(Icons.date_range),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      ElevatedButton.icon(
+                        items: years.map((y) {
+                          return DropdownMenuItem<String>(
+                            value: y.id,
+                            child: Text(
+                              'शैक्षणिक वर्ष: ${y.yearName} ${y.isActive ? '(सक्रिय)' : ''}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: (newId) {
+                          if (newId != null) {
+                            final yr = years.firstWhere((y) => y.id == newId);
+                            state.setCurrentYear(yr);
+                            setState(() {
+                              _reopeningMsgCtrl.text = state.currentYear.reopeningMessage;
+                            });
+                          }
+                        },
+                      );
+                      final addYearBtn = ElevatedButton.icon(
                         onPressed: () {
                           showDialog(
                             context: context,
@@ -1490,8 +1580,25 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                         icon: const Icon(Icons.add, size: 18),
                         label: const Text('नवीन वर्ष जोडा (Add Year)'),
                         style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal),
-                      ),
-                    ],
+                      );
+                      if (constraints.maxWidth < 560) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            yearDropdown,
+                            const SizedBox(height: 12),
+                            addYearBtn,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: yearDropdown),
+                          const SizedBox(width: 16),
+                          addYearBtn,
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -1538,17 +1645,15 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
                     children: [
-                      _buildMonthField('जून (Jun)', _junCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('जुलै (Jul)', _julCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('ऑगस्ट (Aug)', _augCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('सप्टेंबर (Sep)', _sepCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('ऑक्टोबर (Oct)', _octCtrl),
+                      _buildMonthFieldBox('जून (Jun)', _junCtrl),
+                      _buildMonthFieldBox('जुलै (Jul)', _julCtrl),
+                      _buildMonthFieldBox('ऑगस्ट (Aug)', _augCtrl),
+                      _buildMonthFieldBox('सप्टेंबर (Sep)', _sepCtrl),
+                      _buildMonthFieldBox('ऑक्टोबर (Oct)', _octCtrl),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -1558,19 +1663,16 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary),
                   ),
                   const SizedBox(height: 8),
-                  Row(
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
                     children: [
-                      _buildMonthField('नोव्हेंबर (Nov)', _novCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('डिसेंबर (Dec)', _decCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('जानेवारी (Jan)', _janCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('फेब्रुवारी (Feb)', _febCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('मार्च (Mar)', _marCtrl),
-                      const SizedBox(width: 12),
-                      _buildMonthField('एप्रिल (Apr)', _aprCtrl),
+                      _buildMonthFieldBox('नोव्हेंबर (Nov)', _novCtrl),
+                      _buildMonthFieldBox('डिसेंबर (Dec)', _decCtrl),
+                      _buildMonthFieldBox('जानेवारी (Jan)', _janCtrl),
+                      _buildMonthFieldBox('फेब्रुवारी (Feb)', _febCtrl),
+                      _buildMonthFieldBox('मार्च (Mar)', _marCtrl),
+                      _buildMonthFieldBox('एप्रिल (Apr)', _aprCtrl),
                     ],
                   ),
                 ],
@@ -1582,8 +1684,9 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
     );
   }
 
-  Widget _buildMonthField(String label, TextEditingController ctrl) {
-    return Expanded(
+  Widget _buildMonthFieldBox(String label, TextEditingController ctrl) {
+    return SizedBox(
+      width: 145,
       child: TextFormField(
         controller: ctrl,
         keyboardType: TextInputType.number,
@@ -2241,32 +2344,40 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 12,
                     children: [
                       const Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(Icons.system_update_alt_rounded, color: AppColors.primary, size: 26),
                           SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'ऑनलाइन सॉफ्टवेअर अपडेट्स व GitHub डिप्लॉयमेंट (Online Version Auto-Updater)',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primary),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'GitHub वर नवीन व्हर्जन डिप्लॉय होताच सर्व शाळांच्या संगणकावर स्वयंचलित अपडेट उपलब्ध होते.',
-                                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                              ),
-                            ],
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'ऑनलाइन सॉफ्टवेअर अपडेट्स व GitHub डिप्लॉयमेंट (Online Version Auto-Updater)',
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primary),
+                                ),
+                                SizedBox(height: 2),
+                                Text(
+                                  'GitHub वर नवीन व्हर्जन डिप्लॉय होताच सर्व शाळांच्या संगणकावर स्वयंचलित अपडेट उपलब्ध होते.',
+                                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
                       Consumer<AppStateProvider>(
                         builder: (context, state, _) {
-                          return Row(
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 8,
                             children: [
                               OutlinedButton.icon(
                                 onPressed: () {
@@ -2275,7 +2386,6 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                                 icon: const Icon(Icons.code, size: 16),
                                 label: const Text('GitHub Repo'),
                               ),
-                              const SizedBox(width: 12),
                               ElevatedButton.icon(
                                 onPressed: state.isCheckingUpdate
                                     ? null
@@ -2286,10 +2396,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                                             AppUpdateService.showUpdateModal(context, update);
                                           } else {
                                             ScaffoldMessenger.of(context).showSnackBar(
-                                              const SnackBar(
-                                                content: Text('नवीन अपडेट उपलब्ध नाही. आपले सॉफ्टवेअर अद्ययावत आहे! (v1.0.0)'),
+                                              SnackBar(
+                                                content: Text('नवीन अपडेट उपलब्ध नाही. आपले सॉफ्टवेअर अद्ययावत आहे! (v${AppUpdateService.currentVersion})'),
                                                 backgroundColor: AppColors.gradeA1,
-                                                duration: Duration(seconds: 3),
+                                                duration: const Duration(seconds: 3),
                                               ),
                                             );
                                           }
@@ -2479,7 +2589,9 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                   ),
                   const Divider(height: 24),
 
-                  Row(
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 12,
                     children: [
                       ElevatedButton.icon(
                         onPressed: _exportBackupJson,
@@ -2490,7 +2602,6 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                         ),
                       ),
-                      const SizedBox(width: 16),
                       OutlinedButton.icon(
                         onPressed: _showImportDialog,
                         icon: const Icon(Icons.upload, size: 18),
@@ -2597,7 +2708,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
               ),
               const SizedBox(height: 24),
 
-              Row(
+              Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   ElevatedButton.icon(
                     onPressed: _testSupabase,
@@ -2605,7 +2719,6 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                     label: const Text('क्लाउड जोडणी तपासा (Test & Connect)'),
                     style: ElevatedButton.styleFrom(backgroundColor: AppColors.teal),
                   ),
-                  const SizedBox(width: 16),
                   ElevatedButton.icon(
                     onPressed: _isSyncingCloud ? null : _syncAllToCloud,
                     icon: _isSyncingCloud
@@ -2614,10 +2727,10 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                     label: Text(_isSyncingCloud ? 'सिंक होत आहे...' : 'सर्व डेटा क्लाउडवर पाठवा (Push All to Cloud)'),
                     style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
                   ),
-                  const SizedBox(width: 16),
                   Consumer<AppStateProvider>(
                     builder: (context, state, _) {
                       return Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             state.isCloudConnected ? Icons.check_circle : Icons.info_outline,
@@ -2625,14 +2738,16 @@ class _SchoolSettingsScreenState extends State<SchoolSettingsScreen>
                             size: 18,
                           ),
                           const SizedBox(width: 6),
-                          Text(
-                            state.isCloudConnected
-                                ? 'Supabase क्लाउड जोडलेले आहे (Online Sync Active)'
-                                : 'स्थानिक ऑफलाइन मोड (Local Storage Mode)',
-                            style: TextStyle(
-                              color: state.isCloudConnected ? AppColors.gradeA1 : AppColors.textMuted,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                          Flexible(
+                            child: Text(
+                              state.isCloudConnected
+                                  ? 'Supabase क्लाउड जोडलेले आहे (Online Sync Active)'
+                                  : 'स्थानिक ऑफलाइन मोड (Local Storage Mode)',
+                              style: TextStyle(
+                                color: state.isCloudConnected ? AppColors.gradeA1 : AppColors.textMuted,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ],

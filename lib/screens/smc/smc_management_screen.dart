@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/pdf_helper.dart';
 import '../../data/models/smc_model.dart';
 import '../../providers/app_state_provider.dart';
 
@@ -34,17 +35,49 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
+    if (state.currentUser?.isStudent == true) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('शाळा व्यवस्थापन समिती (SMC)'),
+          backgroundColor: Colors.white,
+          elevation: 1,
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'विद्यार्थी / पालक खात्यासाठी शाळा व्यवस्थापन समिती नोंदवही उपलब्ध नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.groups, color: Colors.deepPurple, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'शाळा व्यवस्थापन समिती (SMC) व ठराव नोंदवही',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            const Icon(Icons.groups, color: Colors.deepPurple, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'शाळा व्यवस्थापन समिती (SMC) व ठराव नोंदवही',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 15 : 18),
+              ),
             ),
           ],
         ),
@@ -52,6 +85,8 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
         elevation: 1,
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: isMobile,
+          tabAlignment: isMobile ? TabAlignment.start : null,
           labelColor: AppColors.primary,
           unselectedLabelColor: Colors.grey,
           indicatorColor: AppColors.primary,
@@ -76,6 +111,8 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
   // TAB 1: SMC कार्यकारिणी सदस्य यादी
   // ==========================================
   Widget _buildMembersTab(BuildContext context, AppStateProvider state) {
+    final canModify = state.currentUser?.isPeon != true;
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
     final totalMembers = state.smcMembers.length;
     final womenCount = state.smcMembers.where((m) => m.gender == 'महिला').length;
     final parentsCount = state.smcMembers.where((m) => m.isParentMember).length;
@@ -84,38 +121,46 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
     final double parentsPct = totalMembers > 0 ? (parentsCount / totalMembers * 100) : 0;
 
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isMobile ? 10 : 16),
       child: Column(
         children: [
           // Stat Badges (RTE 2009 Compliance)
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
             children: [
-              _buildComplianceBadge('एकूण सदस्य', '$totalMembers सदस्य', Icons.people, Colors.blue),
-              const SizedBox(width: 12),
-              _buildComplianceBadge(
-                'महिला आरक्षण (५०% अनिवार्य)',
-                '$womenCount महिला (${womenPct.toStringAsFixed(0)}%)',
-                Icons.female,
-                womenPct >= 50 ? Colors.green : Colors.red,
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                children: [
+                  _buildComplianceBadge('एकूण सदस्य', '$totalMembers सदस्य', Icons.people, Colors.blue),
+                  _buildComplianceBadge(
+                    'महिला आरक्षण (५०% अनिवार्य)',
+                    '$womenCount महिला (${womenPct.toStringAsFixed(0)}%)',
+                    Icons.female,
+                    womenPct >= 50 ? Colors.green : Colors.red,
+                  ),
+                  _buildComplianceBadge(
+                    'पालक सदस्य (७५% अनिवार्य)',
+                    '$parentsCount पालक (${parentsPct.toStringAsFixed(0)}%)',
+                    Icons.family_restroom,
+                    parentsPct >= 75 ? Colors.green : Colors.orange,
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              _buildComplianceBadge(
-                'पालक सदस्य (७५% अनिवार्य)',
-                '$parentsCount पालक (${parentsPct.toStringAsFixed(0)}%)',
-                Icons.family_restroom,
-                parentsPct >= 75 ? Colors.green : Colors.orange,
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.person_add),
-                label: const Text('नवीन सदस्य जोडा'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              if (canModify)
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.person_add),
+                  label: const Text('नवीन सदस्य जोडा'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  ),
+                  onPressed: () => _showAddMemberDialog(context, state),
                 ),
-                onPressed: () => _showAddMemberDialog(context, state),
-              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -126,7 +171,7 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
               elevation: 2,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(isMobile ? 10 : 16),
                 child: state.smcMembers.isEmpty
                     ? const Center(child: Text('कोणतेही सदस्य नोंदवलेले नाहीत.'))
                     : ListView.separated(
@@ -149,10 +194,12 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                                     : (isHM ? Colors.blue.shade900 : Colors.purple.shade900),
                               ),
                             ),
-                            title: Row(
+                            title: Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(m.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                                const SizedBox(width: 8),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                   decoration: BoxDecoration(
@@ -172,13 +219,38 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                               ],
                             ),
                             subtitle: Text('लिंग: ${m.gender} | प्रवर्ग: ${m.category} | संपर्क: ${m.mobileNumber} | पाल्याचा संदर्भ: ${m.studentRelation.isNotEmpty ? m.studentRelation : "-"} | कार्यकाळ: ${DateFormat("dd/MM/yyyy").format(m.appointedDate)} ते ${DateFormat("dd/MM/yyyy").format(m.expiryDate)}'),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline, color: Colors.red),
-                              tooltip: 'सदस्य काढा',
-                              onPressed: () async {
-                                await state.deleteSmcMember(m.id);
-                              },
-                            ),
+                            trailing: canModify
+                                ? IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                    tooltip: 'सदस्य काढा',
+                                    onPressed: () async {
+                                      final confirm = await showDialog<bool>(
+                                        context: context,
+                                        builder: (ctx) => AlertDialog(
+                                          title: const Text('सदस्य काढायचा का?'),
+                                          content: Text('${m.name} यांना SMC कार्यकारिणीतून काढायचे का?'),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.pop(ctx, false),
+                                              child: const Text('रद्द करा'),
+                                            ),
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor: Colors.red,
+                                                foregroundColor: Colors.white,
+                                              ),
+                                              onPressed: () => Navigator.pop(ctx, true),
+                                              child: const Text('काढा'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                      if (confirm == true) {
+                                        await state.deleteSmcMember(m.id);
+                                      }
+                                    },
+                                  )
+                                : null,
                           );
                         },
                       ),
@@ -231,8 +303,8 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('नवीन SMC सदस्य नोंदणी'),
-          content: SizedBox(
-            width: 420,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -241,6 +313,7 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     value: designation,
+                    isExpanded: true,
                     decoration: const InputDecoration(labelText: 'पद / भूमिका', border: OutlineInputBorder()),
                     items: [
                       'अध्यक्ष',
@@ -251,7 +324,7 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                       'स्थानिक स्वराज्य संस्था प्रतिनिधी (ग्रा.पं. सदस्य)',
                       'शिक्षक प्रतिनिधी',
                       'शिक्षणतज्ज्ञ',
-                    ].map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(fontSize: 13)))).toList(),
+                    ].map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)))).toList(),
                     onChanged: (val) {
                       if (val != null) {
                         setDialogState(() {
@@ -267,6 +340,7 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: gender,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'लिंग', border: OutlineInputBorder()),
                           items: ['महिला', 'पुरुष'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
                           onChanged: (val) => setDialogState(() => gender = val ?? 'महिला'),
@@ -276,6 +350,7 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: category,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'प्रवर्ग', border: OutlineInputBorder()),
                           items: ['SC', 'ST', 'VJNT', 'OBC', 'SBC', 'OPEN'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
                           onChanged: (val) => setDialogState(() => category = val ?? 'OPEN'),
@@ -295,15 +370,20 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
             ElevatedButton(
               onPressed: () async {
-                if (nameCtrl.text.isEmpty) return;
+                if (nameCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('कृपया सदस्याचे नाव नोंदवा.'), backgroundColor: Colors.red),
+                  );
+                  return;
+                }
                 final member = SmcMemberModel(
                   id: 'smc_${DateTime.now().millisecondsSinceEpoch}',
-                  name: nameCtrl.text,
+                  name: nameCtrl.text.trim(),
                   designation: designation,
                   gender: gender,
                   category: category,
-                  mobileNumber: mobileCtrl.text,
-                  studentRelation: childCtrl.text,
+                  mobileNumber: mobileCtrl.text.trim(),
+                  studentRelation: childCtrl.text.trim(),
                   isParentMember: designation.contains('पालक') || designation.contains('अध्यक्ष') || designation.contains('उपाध्यक्ष'),
                   appointedDate: DateTime.now(),
                   expiryDate: DateTime.now().add(const Duration(days: 1095)),
@@ -316,29 +396,50 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      mobileCtrl.dispose();
+      childCtrl.dispose();
+    });
   }
 
   // ==========================================
   // TAB 2: मासिक सभा व मंजूर ठराव वही
   // ==========================================
   Widget _buildMeetingsTab(BuildContext context, AppStateProvider state) {
+    final canModify = state.currentUser?.isPeon != true;
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
+
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.all(isMobile ? 10 : 16),
       child: Column(
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 8,
             children: [
-              const Icon(Icons.menu_book, color: AppColors.primary),
-              const SizedBox(width: 8),
-              const Text('शाळा व्यवस्थापन समिती - मासिक सभा व ठराव वही', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              const Spacer(),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add_task),
-                label: const Text('नवीन सभा व ठराव नोंदवा'),
-                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
-                onPressed: () => _showAddMeetingDialog(context, state),
+              const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.menu_book, color: AppColors.primary),
+                  SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'शाळा व्यवस्थापन समिती - मासिक सभा व ठराव वही',
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
               ),
+              if (canModify)
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.add_task),
+                  label: const Text('नवीन सभा व ठराव नोंदवा'),
+                  style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
+                  onPressed: () => _showAddMeetingDialog(context, state),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -352,27 +453,37 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
                   margin: const EdgeInsets.only(bottom: 16),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.all(isMobile ? 12 : 16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 8,
                           children: [
-                            CircleAvatar(
-                              backgroundColor: Colors.indigo.shade100,
-                              child: Text('${meet.meetingNumber}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            ),
-                            const SizedBox(width: 12),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('मासिक सभा क्र. ${meet.meetingNumber} | दिनांक: ${DateFormat("dd MMMM yyyy").format(meet.meetingDate)}',
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-                                Text('सभेचे अध्यक्ष: ${meet.presidentName} | सचिव: ${meet.secretaryName} | उपस्थिती: ${meet.totalMembersAttended} सदस्य',
-                                    style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                                CircleAvatar(
+                                  backgroundColor: Colors.indigo.shade100,
+                                  child: Text('${meet.meetingNumber}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                ),
+                                const SizedBox(width: 12),
+                                Flexible(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('मासिक सभा क्र. ${meet.meetingNumber} | दिनांक: ${DateFormat("dd MMMM yyyy").format(meet.meetingDate)}',
+                                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                                      Text('सभेचे अध्यक्ष: ${meet.presidentName} | सचिव: ${meet.secretaryName} | उपस्थिती: ${meet.totalMembersAttended} सदस्य',
+                                          style: const TextStyle(fontSize: 12, color: Colors.blueGrey)),
+                                    ],
+                                  ),
+                                ),
                               ],
                             ),
-                            const Spacer(),
                             ElevatedButton.icon(
                               icon: const Icon(Icons.print, size: 16),
                               label: const Text('ठराव प्रत प्रिंट'),
@@ -427,19 +538,29 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
   }
 
   void _showAddMeetingDialog(BuildContext context, AppStateProvider state) {
-    int meetNo = state.smcMeetings.length + 1;
+    final int meetNo = state.smcMeetings.length + 1;
+    final parentNames = state.smcMembers
+        .where((m) => m.isParentMember)
+        .map((m) => m.name)
+        .toList();
     final agendaCtrl = TextEditingController();
-    final attendedCtrl = TextEditingController(text: '12');
-    final propCtrl = TextEditingController(text: 'सौ. सुनीता गायकवाड');
-    final secCtrl = TextEditingController(text: 'सौ. मीना शिंदे');
+    final attendedCtrl = TextEditingController(
+      text: state.smcMembers.isNotEmpty ? '${state.smcMembers.length}' : '12',
+    );
+    final propCtrl = TextEditingController(
+      text: parentNames.isNotEmpty ? parentNames.first : 'सदस्य (सूचक)',
+    );
+    final secCtrl = TextEditingController(
+      text: parentNames.length > 1 ? parentNames[1] : 'सदस्य (अनुमोदक)',
+    );
     final resDetailsCtrl = TextEditingController();
 
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('मासिक सभा क्र. $meetNo व ठराव नोंदवा'),
-        content: SizedBox(
-          width: 500,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -468,21 +589,34 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
           ElevatedButton(
             onPressed: () async {
-              if (agendaCtrl.text.isEmpty) return;
+              if (agendaCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('कृपया सभेचा विषय / अजेंडा नोंदवा.'), backgroundColor: Colors.red),
+                );
+                return;
+              }
+              final presMatches = state.smcMembers
+                  .where((m) => m.designation.contains('अध्यक्ष'))
+                  .toList();
+              final presidentName = presMatches.isNotEmpty
+                  ? presMatches.first.name
+                  : (state.smcMembers.isNotEmpty ? state.smcMembers.first.name : 'अध्यक्ष (SMC)');
               final meeting = SmcMeetingModel(
                 id: 'meet_${DateTime.now().millisecondsSinceEpoch}',
                 meetingNumber: meetNo,
                 meetingDate: DateTime.now(),
-                subjectOrAgenda: agendaCtrl.text,
-                totalMembersAttended: int.tryParse(attendedCtrl.text) ?? 12,
-                presidentName: state.smcMembers.firstWhere((m) => m.designation.contains('अध्यक्ष'), orElse: () => state.smcMembers.first).name,
+                subjectOrAgenda: agendaCtrl.text.trim(),
+                totalMembersAttended: (int.tryParse(attendedCtrl.text.trim()) ?? 1).clamp(1, 999),
+                presidentName: presidentName,
                 secretaryName: state.school.headmasterName,
                 resolutions: [
                   SmcResolutionItem(
                     resolutionNumber: 1,
-                    proposer: propCtrl.text,
-                    seconder: secCtrl.text,
-                    resolutionDetails: resDetailsCtrl.text.isNotEmpty ? resDetailsCtrl.text : agendaCtrl.text,
+                    proposer: propCtrl.text.trim(),
+                    seconder: secCtrl.text.trim(),
+                    resolutionDetails: resDetailsCtrl.text.trim().isNotEmpty
+                        ? resDetailsCtrl.text.trim()
+                        : agendaCtrl.text.trim(),
                     approvalStatus: 'सर्वानुमते मंजूर',
                   ),
                 ],
@@ -494,11 +628,18 @@ class _SmcManagementScreenState extends State<SmcManagementScreen>
           ),
         ],
       ),
-    );
+    ).whenComplete(() {
+      agendaCtrl.dispose();
+      attendedCtrl.dispose();
+      propCtrl.dispose();
+      secCtrl.dispose();
+      resDetailsCtrl.dispose();
+    });
   }
 
   Future<void> _printSmcMeeting(AppStateProvider state, SmcMeetingModel meet) async {
-    final pdf = pw.Document();
+    final theme = await PdfHelper.buildTheme();
+    final pdf = pw.Document(theme: theme);
     final school = state.school;
 
     pdf.addPage(

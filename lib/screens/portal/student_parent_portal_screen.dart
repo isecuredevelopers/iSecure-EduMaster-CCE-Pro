@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/localization/app_translations.dart';
 import '../../data/local/curriculum_repository.dart';
 import '../../data/models/homework_model.dart';
 import '../../data/models/online_exam_model.dart';
@@ -10,8 +11,13 @@ import 'exam_player_screen.dart';
 
 class StudentParentPortalScreen extends StatefulWidget {
   final StudentModel? initialStudent;
+  final bool embeddedInShell;
 
-  const StudentParentPortalScreen({super.key, this.initialStudent});
+  const StudentParentPortalScreen({
+    super.key,
+    this.initialStudent,
+    this.embeddedInShell = false,
+  });
 
   @override
   State<StudentParentPortalScreen> createState() => _StudentParentPortalScreenState();
@@ -55,6 +61,11 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
   }
 
   void _showStudentSwitcherBottomSheet(List<StudentModel> students) {
+    final provider = context.read<AppStateProvider>();
+    if ((provider.currentUser?.isStudent == true) ||
+        provider.currentStudent != null) {
+      return;
+    }
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -72,9 +83,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'विद्यार्थी निवडा (Select Student)',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  Text(
+                    context.tr('portal_select_student'),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -102,13 +113,20 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                         ),
                       ),
                       title: Text(
-                        stu.studentNameMr.isNotEmpty ? stu.studentNameMr : stu.studentNameEn,
+                        _displayStudentName(stu, context.appLanguage),
                         style: TextStyle(
                           fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                           color: isSelected ? const Color(0xFF1E88E5) : Colors.black87,
                         ),
                       ),
-                      subtitle: Text('इयत्ता ${stu.standard} वी (${stu.division}) • हजेरी क्र. ${stu.rollNoSem1} • GR: ${stu.grNo}'),
+                      subtitle: Text(
+                        context.trParams('portal_student_meta', {
+                          'std': '${stu.standard}',
+                          'div': stu.division,
+                          'roll': '${stu.rollNoSem1}',
+                          'gr': stu.grNo,
+                        }),
+                      ),
                       trailing: isSelected
                           ? const Icon(Icons.check_circle, color: Color(0xFF1E88E5))
                           : null,
@@ -127,14 +145,28 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
     );
   }
 
+  String _displayStudentName(StudentModel student, String lang) {
+    if (lang == AppTranslations.english && student.studentNameEn.trim().isNotEmpty) {
+      return student.studentNameEn;
+    }
+    return student.studentNameMr.isNotEmpty ? student.studentNameMr : student.studentNameEn;
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<AppStateProvider>();
-    final students = provider.students;
-    final isStudentUser = (provider.currentUser?.isStudent == true) || provider.currentStudent != null;
+    final lang = provider.currentLanguage;
+    final isStudentUser =
+        (provider.currentUser?.isStudent == true) || provider.currentStudent != null;
+    final students = isStudentUser ? const <StudentModel>[] : provider.accessibleStudents;
 
-    if (isStudentUser && provider.currentStudent != null) {
+    if (isStudentUser) {
       _selectedStudent = provider.currentStudent;
+      if (_selectedStudent != null) {
+        _curriculumSelectedStd = _selectedStudent!.standard;
+      }
+    } else if (widget.initialStudent != null && _selectedStudent == null) {
+      _selectedStudent = widget.initialStudent;
       _curriculumSelectedStd = _selectedStudent!.standard;
     } else if (_selectedStudent == null && students.isNotEmpty) {
       _selectedStudent = students.first;
@@ -146,18 +178,20 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
     // Check if school leaving certificate (L.C.) has been issued to this student
     if (student != null && provider.isStudentLeftSchool(student)) {
       return Scaffold(
-        appBar: AppBar(
-          title: const Text('प्रवेश बंद (Access Closed)'),
-          backgroundColor: const Color(0xFFDC2626),
-          foregroundColor: Colors.white,
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.logout),
-              tooltip: 'लॉगआउट',
-              onPressed: () => provider.logout(),
-            ),
-          ],
-        ),
+        appBar: widget.embeddedInShell
+            ? null
+            : AppBar(
+                title: Text(context.tr('portal_lc_closed')),
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.logout),
+                    tooltip: context.tr('logout_short'),
+                    onPressed: () => provider.logout(),
+                  ),
+                ],
+              ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(28.0),
@@ -173,16 +207,20 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                   child: const Icon(Icons.school_outlined, size: 64, color: Color(0xFFDC2626)),
                 ),
                 const SizedBox(height: 20),
-                const Text(
-                  'शाळा सोडल्याचा दाखला (L.C.) वितरित केला आहे',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
+                Text(
+                  context.tr('portal_lc_issued_title'),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFFDC2626)),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'विद्यार्थी: ${student.studentNameMr} (GR: ${student.grNo})\n'
-                  'या विद्यार्थ्याला शाळा सोडल्याचा दाखला${student.lcNo != null && student.lcNo!.isNotEmpty ? " (L.C. क्र. ${student.lcNo})" : ""} दिल्यामुळे विद्यार्थी पोर्टलचा ॲक्सेस बंद करण्यात आला आहे.\n\n'
-                  'विंडोज सॉफ्टवेअरमध्ये जनरल रजिस्टर नं. १ व दाखल्याचे सर्व शासकीय रेकॉर्ड कायमस्वरूपी सुरक्षित आहेत.',
+                  context.trParams('portal_lc_issued_body', {
+                    'name': _displayStudentName(student, lang),
+                    'gr': student.grNo,
+                    'lc': student.lcNo != null && student.lcNo!.isNotEmpty
+                        ? ' (L.C. ${student.lcNo})'
+                        : '',
+                  }),
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13.5, color: Color(0xFF475569), height: 1.5),
                 ),
@@ -190,7 +228,7 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                 ElevatedButton.icon(
                   onPressed: () => provider.logout(),
                   icon: const Icon(Icons.logout, size: 18),
-                  label: const Text('लॉगआउट करा'),
+                  label: Text(context.tr('sidebar_logout_title')),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFDC2626),
                     foregroundColor: Colors.white,
@@ -204,75 +242,128 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
       );
     }
 
+    final portalTabs = [
+      (icon: Icons.home_rounded, label: context.tr('nav_home')),
+      (icon: Icons.calendar_today_rounded, label: context.tr('nav_attendance')),
+      (icon: Icons.assignment_rounded, label: context.tr('nav_homework')),
+      (icon: Icons.quiz_rounded, label: context.tr('nav_exam')),
+      (icon: Icons.menu_book_rounded, label: context.tr('nav_elearning')),
+    ];
+
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1E88E5),
-        foregroundColor: Colors.white,
-        elevation: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              provider.school.schoolName.isNotEmpty ? provider.school.schoolName : 'जिल्हा परिषद प्राथमिक शाळा',
-              style: const TextStyle(fontSize: 14, color: Colors.white70),
-            ),
-            const Text(
-              'विद्यार्थी व पालक पोर्टल 📱',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Colors.white),
-            ),
-          ],
-        ),
-        actions: [
-          // Switcher is strictly hidden for logged-in students; only available in admin preview!
-          if (students.isNotEmpty && !isStudentUser)
-            TextButton.icon(
-              style: TextButton.styleFrom(
-                foregroundColor: Colors.white,
-                backgroundColor: Colors.white.withOpacity(0.15),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              ),
-              onPressed: () => _showStudentSwitcherBottomSheet(students),
-              icon: const Icon(Icons.swap_horiz, size: 18),
-              label: const Text('विद्यार्थी बदला', style: TextStyle(fontSize: 12)),
-            ),
-          if (provider.isLoggedIn && (provider.currentUser?.isStudent ?? false))
-            IconButton(
-              icon: const Icon(Icons.logout, size: 20),
-              tooltip: 'लॉगआउट (Sign Out)',
-              onPressed: () async {
-                final confirm = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: const Text('लॉगआउट करा'),
-                    content: const Text('तुम्हाला विद्यार्थी खात्यातून बाहेर पडायचे आहे का?'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('रद्द करा')),
-                      ElevatedButton(
-                        onPressed: () => Navigator.pop(ctx, true),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFDC2626),
-                          foregroundColor: Colors.white,
-                        ),
-                        child: const Text('लॉगआउट'),
-                      ),
-                    ],
+      appBar: widget.embeddedInShell
+          ? null
+          : AppBar(
+              backgroundColor: const Color(0xFF1E88E5),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    provider.school.schoolName.isNotEmpty
+                        ? provider.school.schoolName
+                        : context.tr('default_school_name'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13.5, color: Colors.white70),
                   ),
-                );
-                if (confirm == true && mounted) {
-                  await provider.logout();
-                }
-              },
+                  Text(
+                    context.tr('portal_appbar_title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                ],
+              ),
+              actions: [
+                // Switcher is strictly hidden for logged-in students; only available in staff preview
+                if (students.isNotEmpty && !isStudentUser)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.white.withOpacity(0.15),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    ),
+                    onPressed: () => _showStudentSwitcherBottomSheet(students),
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    label: Text(context.tr('switch_student'), style: const TextStyle(fontSize: 12)),
+                  ),
+                if (provider.isLoggedIn && (provider.currentUser?.isStudent ?? false))
+                  IconButton(
+                    icon: const Icon(Icons.logout, size: 20),
+                    tooltip: context.tr('logout'),
+                    onPressed: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: Text(ctx.tr('sidebar_logout_title')),
+                          content: Text(ctx.tr('portal_logout_confirm')),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: Text(ctx.tr('cancel_short')),
+                            ),
+                            ElevatedButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFDC2626),
+                                foregroundColor: Colors.white,
+                              ),
+                              child: Text(ctx.tr('logout_short')),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm == true && mounted) {
+                        await provider.logout();
+                      }
+                    },
+                  ),
+                const SizedBox(width: 8),
+              ],
             ),
-          const SizedBox(width: 8),
-        ],
-      ),
       body: student == null
-          ? const Center(child: Text('विद्यार्थी माहिती उपलब्ध नाही.'))
+          ? Center(child: Text(context.tr('portal_no_student_info')))
           : Column(
               children: [
                 // Top Student Profile Header Card
                 _buildStudentHeaderCard(student, students, isStudentUser),
+
+                if (widget.embeddedInShell)
+                  Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: List.generate(portalTabs.length, (i) {
+                          final selected = _currentTabIndex == i;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              avatar: Icon(
+                                portalTabs[i].icon,
+                                size: 16,
+                                color: selected ? Colors.white : const Color(0xFF1E88E5),
+                              ),
+                              label: Text(portalTabs[i].label),
+                              selected: selected,
+                              selectedColor: const Color(0xFF1E88E5),
+                              backgroundColor: const Color(0xFFF1F5F9),
+                              labelStyle: TextStyle(
+                                fontSize: 12,
+                                fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+                                color: selected ? Colors.white : const Color(0xFF334155),
+                              ),
+                              onSelected: (_) => setState(() => _currentTabIndex = i),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  ),
 
                 // Main Tab Body
                 Expanded(
@@ -298,44 +389,46 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                 ),
               ],
             ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _currentTabIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _currentTabIndex = index;
-          });
-        },
-        backgroundColor: Colors.white,
-        elevation: 10,
-        indicatorColor: const Color(0xFFE3F2FD),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home, color: Color(0xFF1E88E5)),
-            label: 'डॅशबोर्ड',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.calendar_today_outlined),
-            selectedIcon: Icon(Icons.calendar_today, color: Color(0xFF1E88E5)),
-            label: 'उपस्थिती',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.assignment_outlined),
-            selectedIcon: Icon(Icons.assignment, color: Color(0xFF1E88E5)),
-            label: 'घरचा अभ्यास',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.quiz_outlined),
-            selectedIcon: Icon(Icons.quiz, color: Color(0xFF1E88E5)),
-            label: 'ऑनलाइन परीक्षा',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book, color: Color(0xFF1E88E5)),
-            label: 'ई-लर्निंग',
-          ),
-        ],
-      ),
+      bottomNavigationBar: widget.embeddedInShell
+          ? null
+          : NavigationBar(
+              selectedIndex: _currentTabIndex,
+              onDestinationSelected: (index) {
+                setState(() {
+                  _currentTabIndex = index;
+                });
+              },
+              backgroundColor: Colors.white,
+              elevation: 10,
+              indicatorColor: const Color(0xFFE3F2FD),
+              destinations: [
+                NavigationDestination(
+                  icon: const Icon(Icons.home_outlined),
+                  selectedIcon: const Icon(Icons.home, color: Color(0xFF1E88E5)),
+                  label: context.tr('nav_home'),
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  selectedIcon: const Icon(Icons.calendar_today, color: Color(0xFF1E88E5)),
+                  label: context.tr('nav_attendance'),
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.assignment_outlined),
+                  selectedIcon: const Icon(Icons.assignment, color: Color(0xFF1E88E5)),
+                  label: context.tr('nav_homework'),
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.quiz_outlined),
+                  selectedIcon: const Icon(Icons.quiz, color: Color(0xFF1E88E5)),
+                  label: context.tr('nav_exam'),
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.menu_book_outlined),
+                  selectedIcon: const Icon(Icons.menu_book, color: Color(0xFF1E88E5)),
+                  label: context.tr('nav_elearning'),
+                ),
+              ],
+            ),
     );
   }
 
@@ -380,7 +473,7 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    student.studentNameMr.isNotEmpty ? student.studentNameMr : student.studentNameEn,
+                    _displayStudentName(student, context.appLanguage),
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -388,7 +481,10 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -398,7 +494,10 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                           border: Border.all(color: Colors.blue.shade200),
                         ),
                         child: Text(
-                          'इ. ${student.standard} वी (${student.division})',
+                          context.trParams('portal_std_badge', {
+                            'std': '${student.standard}',
+                            'div': student.division,
+                          }),
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.bold,
@@ -406,12 +505,12 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Text(
-                        'हजेरी क्र: ${student.rollNoSem1}',
+                        context.trParams('portal_roll_label', {
+                          'roll': '${student.rollNoSem1}',
+                        }),
                         style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                       ),
-                      const SizedBox(width: 8),
                       Text(
                         'GR: ${student.grNo}',
                         style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
@@ -424,7 +523,7 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
             if (!isStudentUser)
               IconButton(
                 icon: const Icon(Icons.arrow_drop_down_circle_outlined, color: Color(0xFF1E88E5)),
-                tooltip: 'विद्यार्थी बदला',
+                tooltip: context.tr('switch_student'),
                 onPressed: () => _showStudentSwitcherBottomSheet(students),
               )
             else
@@ -435,14 +534,14 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0xFFA7F3D0)),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.lock, size: 13, color: Color(0xFF059669)),
-                    SizedBox(width: 4),
+                    const Icon(Icons.lock, size: 13, color: Color(0xFF059669)),
+                    const SizedBox(width: 4),
                     Text(
-                      'वैयक्तिक खाते',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF065F46)),
+                      context.tr('personal_account'),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF065F46)),
                     ),
                   ],
                 ),
@@ -489,7 +588,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'नमस्ते, ${student.studentNameMr.isNotEmpty ? student.studentNameMr : student.studentNameEn}! 🌟',
+                        context.trParams('portal_greeting', {
+                          'name': _displayStudentName(student, provider.currentLanguage),
+                        }),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 16,
@@ -497,9 +598,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text(
-                        'आपल्या अभ्यास प्रगतीची सद्यस्थिती येथे उपलब्ध आहे. नियमित अभ्यास करा आणि यश मिळवा!',
-                        style: TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.3),
+                      Text(
+                        context.tr('portal_greeting_sub'),
+                        style: const TextStyle(color: Colors.white70, fontSize: 12.5, height: 1.3),
                       ),
                     ],
                   ),
@@ -516,22 +617,29 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
             children: [
               Expanded(
                 child: _buildStatCard(
-                  title: 'उपस्थिती प्रमाण',
+                  title: context.tr('portal_att_pct'),
                   value: '${attPct.toStringAsFixed(1)}%',
                   icon: Icons.calendar_today,
                   color: attPct >= 75 ? Colors.green : Colors.orange,
-                  subtitle: '${attSummary['totalAttendedDays']} / ${attSummary['totalWorkingDays']} दिवस',
+                  subtitle: context.trParams('portal_days_ratio', {
+                    'present': '${attSummary['totalAttendedDays']}',
+                    'total': '${attSummary['totalWorkingDays']}',
+                  }),
                   onTap: () => setState(() => _currentTabIndex = 1),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _buildStatCard(
-                  title: 'प्रलंबित अभ्यास',
-                  value: '$pendingCount स्वाध्याय',
+                  title: context.tr('portal_pending_hw'),
+                  value: context.trParams('portal_hw_count', {
+                    'count': '$pendingCount',
+                  }),
                   icon: Icons.assignment_outlined,
                   color: pendingCount == 0 ? Colors.green : Colors.red,
-                  subtitle: pendingCount == 0 ? 'सर्व पूर्ण! 🎉' : 'तात्काळ पूर्ण करा',
+                  subtitle: pendingCount == 0
+                      ? context.tr('portal_all_done')
+                      : context.tr('portal_complete_soon'),
                   onTap: () => setState(() => _currentTabIndex = 2),
                 ),
               ),
@@ -542,22 +650,28 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
             children: [
               Expanded(
                 child: _buildStatCard(
-                  title: 'दिलेल्या परीक्षा',
+                  title: context.tr('portal_exams_taken'),
                   value: '${results.length} / ${exams.length}',
                   icon: Icons.quiz_outlined,
                   color: const Color(0xFF6A1B9A),
-                  subtitle: results.isNotEmpty ? 'शेवटची श्रेणी: ${results.first.grade}' : 'चाचणी बाकी आहे',
+                  subtitle: results.isNotEmpty
+                      ? context.trParams('portal_last_grade', {
+                          'grade': results.first.grade,
+                        })
+                      : context.tr('portal_test_pending'),
                   onTap: () => setState(() => _currentTabIndex = 3),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _buildStatCard(
-                  title: 'ई-लर्निंग विषय',
-                  value: '${CurriculumRepository.getSubjectsForStandard(student.standard).length} विषय',
+                  title: context.tr('portal_elearning_subjects'),
+                  value: context.trParams('portal_subjects_count', {
+                    'count': '${CurriculumRepository.getSubjectsForStandard(student.standard).length}',
+                  }),
                   icon: Icons.menu_book,
                   color: const Color(0xFF00838F),
-                  subtitle: 'पुणे बालभारती अभ्यासक्रम',
+                  subtitle: context.tr('portal_balbharati_curriculum'),
                   onTap: () => setState(() => _currentTabIndex = 4),
                 ),
               ),
@@ -569,18 +683,20 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'आजचा घरचा अभ्यास (स्वाध्याय)',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  context.tr('portal_todays_hw'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
               ),
               TextButton(
                 onPressed: () => setState(() => _currentTabIndex = 2),
-                child: const Text('सर्व पाहा >'),
+                child: Text(context.tr('portal_view_all')),
               ),
             ],
           ),
           if (homeworkList.isEmpty)
-            _buildEmptyCard('आज कोणताही गृहपाठ दिलेला नाही.', Icons.check_circle_outline)
+            _buildEmptyCard(context.tr('portal_no_hw'), Icons.check_circle_outline)
           else
             ...homeworkList.take(2).map((hw) => _buildHomeworkCard(hw, student, provider)),
 
@@ -590,18 +706,20 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'सराव ऑनलाइन परीक्षा',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  context.tr('portal_practice_exams'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
               ),
               TextButton(
                 onPressed: () => setState(() => _currentTabIndex = 3),
-                child: const Text('सर्व परीक्षा >'),
+                child: Text(context.tr('portal_all_exams')),
               ),
             ],
           ),
           if (exams.isEmpty)
-            _buildEmptyCard('सध्या कोणतीही नवीन परीक्षा उपलब्ध नाही.', Icons.assignment_turned_in)
+            _buildEmptyCard(context.tr('portal_no_exams'), Icons.assignment_turned_in)
           else
             ...exams.take(2).map((exam) => _buildExamCard(exam, student, provider)),
         ],
@@ -710,9 +828,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
             ),
             child: Column(
               children: [
-                const Text(
-                  'वार्षिक उपस्थिती प्रमाण',
-                  style: TextStyle(color: Colors.white70, fontSize: 14),
+                Text(
+                  context.tr('portal_yearly_att'),
+                  style: const TextStyle(color: Colors.white70, fontSize: 14),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -731,7 +849,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
-                    pct >= 75 ? 'उत्कृष्ट उपस्थिती! (नियमित विद्यार्थी)' : 'उपस्थिती कमी आहे, कृपया लक्ष द्या.',
+                    pct >= 75
+                        ? context.tr('portal_excellent_att')
+                        : context.tr('portal_low_att'),
                     style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -739,11 +859,22 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildAttStat('एकूण कामाचे दिवस', '$totalWorking दिवस'),
+                    _buildAttStat(
+                      context.tr('portal_working_days'),
+                      context.trParams('portal_days_unit', {'days': '$totalWorking'}),
+                    ),
                     Container(height: 30, width: 1, color: Colors.white24),
-                    _buildAttStat('उपस्थित दिवस', '$totalAttended दिवस'),
+                    _buildAttStat(
+                      context.tr('portal_present_days'),
+                      context.trParams('portal_days_unit', {'days': '$totalAttended'}),
+                    ),
                     Container(height: 30, width: 1, color: Colors.white24),
-                    _buildAttStat('गैरहजर दिवस', '${totalWorking - totalAttended} दिवस'),
+                    _buildAttStat(
+                      context.tr('portal_absent_days'),
+                      context.trParams('portal_days_unit', {
+                        'days': '${totalWorking - totalAttended}',
+                      }),
+                    ),
                   ],
                 ),
               ],
@@ -752,9 +883,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           const SizedBox(height: 20),
 
           // Monthly Attendance Table
-          const Text(
-            'महिनानिहाय उपस्थिती तपशील (जून ते एप्रिल)',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          Text(
+            context.tr('portal_monthly_att_title'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
           Container(
@@ -770,7 +901,10 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (context, idx) {
                 final m = monthly[idx] as Map<String, dynamic>;
-                final monthName = m['month']?.toString() ?? '';
+                final monthName = AppTranslations.translateMonth(
+                  m['month']?.toString() ?? '',
+                  context.appLanguage,
+                );
                 final present = m['present'] as int? ?? 0;
                 final total = m['total'] as int? ?? 0;
                 final monthPct = total > 0 ? (present / total) * 100 : 0.0;
@@ -875,30 +1009,49 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
       children: [
         // Filter Bar
         Container(
+          width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           color: Colors.white,
-          child: Row(
-            children: [
-              const Text('गाळणी (Filter):', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              const SizedBox(width: 10),
-              ChoiceChip(
-                label: Text('सर्व (${allHw.length})'),
-                selected: _homeworkFilter == 'all',
-                onSelected: (_) => setState(() => _homeworkFilter = 'all'),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: Text('बाकी (${allHw.where((h) => !h.isCompletedBy(student.id)).length})'),
-                selected: _homeworkFilter == 'pending',
-                onSelected: (_) => setState(() => _homeworkFilter = 'pending'),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: Text('पूर्ण (${allHw.where((h) => h.isCompletedBy(student.id)).length})'),
-                selected: _homeworkFilter == 'completed',
-                onSelected: (_) => setState(() => _homeworkFilter = 'completed'),
-              ),
-            ],
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                Text(
+                  context.tr('portal_filter_label'),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(width: 10),
+                ChoiceChip(
+                  label: Text(
+                    context.trParams('portal_filter_all', {
+                      'count': '${allHw.length}',
+                    }),
+                  ),
+                  selected: _homeworkFilter == 'all',
+                  onSelected: (_) => setState(() => _homeworkFilter = 'all'),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: Text(
+                    context.trParams('portal_filter_pending', {
+                      'count': '${allHw.where((h) => !h.isCompletedBy(student.id)).length}',
+                    }),
+                  ),
+                  selected: _homeworkFilter == 'pending',
+                  onSelected: (_) => setState(() => _homeworkFilter = 'pending'),
+                ),
+                const SizedBox(width: 6),
+                ChoiceChip(
+                  label: Text(
+                    context.trParams('portal_filter_completed', {
+                      'count': '${allHw.where((h) => h.isCompletedBy(student.id)).length}',
+                    }),
+                  ),
+                  selected: _homeworkFilter == 'completed',
+                  onSelected: (_) => setState(() => _homeworkFilter = 'completed'),
+                ),
+              ],
+            ),
           ),
         ),
 
@@ -907,8 +1060,8 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           child: filteredHw.isEmpty
               ? _buildEmptyCard(
                   _homeworkFilter == 'pending'
-                      ? 'अभिनंदन! कोणताही गृहपाठ बाकी नाही.'
-                      : 'या वर्ग व तुकडीसाठी गृहपाठ उपलब्ध नाही.',
+                      ? context.tr('portal_no_pending_hw')
+                      : context.tr('portal_no_class_hw'),
                   Icons.assignment_turned_in,
                 )
               : ListView.builder(
@@ -950,21 +1103,26 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE3F2FD),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  hw.subjectName,
-                  style: const TextStyle(
-                    color: Color(0xFF1565C0),
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE3F2FD),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    hw.subjectName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF1565C0),
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               InkWell(
                 onTap: () {
                   provider.toggleHomeworkStatus(hw.id, student.id);
@@ -988,7 +1146,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        isDone ? 'पूर्ण झाले' : 'बाकी आहे',
+                        isDone
+                            ? context.tr('portal_done')
+                            : context.tr('portal_pending'),
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -1012,25 +1172,33 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
             style: const TextStyle(fontSize: 13.5, color: Colors.black87, height: 1.4),
           ),
           const Divider(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 12,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.person_outline, size: 16, color: Colors.grey.shade600),
                   const SizedBox(width: 4),
-                  Text(
-                    hw.teacherName,
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  Flexible(
+                    child: Text(
+                      hw.teacherName,
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                    ),
                   ),
                 ],
               ),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.event, size: 16, color: hw.isOverdue && !isDone ? Colors.red : Colors.grey.shade600),
                   const SizedBox(width: 4),
                   Text(
-                    'अंतिम तारीख: ${hw.dueDate.day}/${hw.dueDate.month}/${hw.dueDate.year}',
+                    context.trParams('portal_due_date', {
+                      'date': '${hw.dueDate.day}/${hw.dueDate.month}/${hw.dueDate.year}',
+                    }),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: hw.isOverdue && !isDone ? FontWeight.bold : FontWeight.normal,
@@ -1069,22 +1237,22 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
               ),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Row(
+            child: Row(
               children: [
-                Icon(Icons.emoji_events, color: Colors.white, size: 40),
-                SizedBox(width: 14),
+                const Icon(Icons.emoji_events, color: Colors.white, size: 40),
+                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'ऑनलाइन सराव चाचण्या',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                        context.tr('portal_online_tests_banner'),
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                       ),
-                      SizedBox(height: 4),
+                      const SizedBox(height: 4),
                       Text(
-                        'इयत्तानिहाय वस्तुनिष्ठ चाचण्या सोडवून आपला अभ्यास तपासा आणि गुण मिळवा!',
-                        style: TextStyle(color: Colors.white70, fontSize: 12),
+                        context.tr('portal_online_tests_desc'),
+                        style: const TextStyle(color: Colors.white70, fontSize: 12),
                       ),
                     ],
                   ),
@@ -1095,13 +1263,13 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           const SizedBox(height: 20),
 
           // Available Exams Section
-          const Text(
-            'उपलब्ध ऑनलाइन चाचण्या (Active Tests)',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          Text(
+            context.tr('portal_active_tests'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 10),
           if (exams.isEmpty)
-            _buildEmptyCard('सध्या कोणतीही परीक्षा उपलब्ध नाही.', Icons.assignment_outlined)
+            _buildEmptyCard(context.tr('portal_no_exams'), Icons.assignment_outlined)
           else
             ...exams.map((exam) => _buildExamCard(exam, student, provider)),
 
@@ -1109,9 +1277,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
 
           // Previous Results Section
           if (results.isNotEmpty) ...[
-            const Text(
-              'मागील परीक्षांचे निकालपत्र (Exam History)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            Text(
+              context.tr('portal_exam_history'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
             ...results.map((res) {
@@ -1154,7 +1322,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            'दिनांक: ${res.submittedAt.day}/${res.submittedAt.month}/${res.submittedAt.year}',
+                            context.trParams('portal_date_label', {
+                              'date': '${res.submittedAt.day}/${res.submittedAt.month}/${res.submittedAt.year}',
+                            }),
                             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
                           ),
                         ],
@@ -1213,21 +1383,26 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.purple.shade50,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  exam.subjectName,
-                  style: TextStyle(
-                    color: Colors.purple.shade800,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.purple.shade50,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    exam.subjectName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.purple.shade800,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               if (hasTaken && latestResult != null)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1239,7 +1414,11 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
                     ),
                   ),
                   child: Text(
-                    'गुण: ${latestResult.score}/${latestResult.totalMarks} (${latestResult.grade})',
+                    context.trParams('portal_marks_badge', {
+                      'score': '${latestResult.score}',
+                      'total': '${latestResult.totalMarks}',
+                      'grade': latestResult.grade,
+                    }),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.bold,
@@ -1260,19 +1439,50 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
             style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
           ),
           const SizedBox(height: 12),
-          Row(
+          Wrap(
+            spacing: 14,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Icon(Icons.timer_outlined, size: 16, color: Colors.grey.shade600),
-              const SizedBox(width: 4),
-              Text('${exam.durationMinutes} मिनिटे', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-              const SizedBox(width: 14),
-              Icon(Icons.format_list_numbered, size: 16, color: Colors.grey.shade600),
-              const SizedBox(width: 4),
-              Text('${exam.questions.length} प्रश्न', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
-              const SizedBox(width: 14),
-              Icon(Icons.stars_outlined, size: 16, color: Colors.grey.shade600),
-              const SizedBox(width: 4),
-              Text('${exam.totalMarks} गुण', style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.timer_outlined, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    context.trParams('portal_minutes', {
+                      'min': '${exam.durationMinutes}',
+                    }),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.format_list_numbered, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    context.trParams('portal_questions', {
+                      'count': '${exam.questions.length}',
+                    }),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.stars_outlined, size: 16, color: Colors.grey.shade600),
+                  const SizedBox(width: 4),
+                  Text(
+                    context.trParams('portal_marks', {
+                      'marks': '${exam.totalMarks}',
+                    }),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
             ],
           ),
           const SizedBox(height: 14),
@@ -1296,7 +1506,9 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
               },
               icon: Icon(hasTaken ? Icons.replay : Icons.play_arrow, color: Colors.white, size: 18),
               label: Text(
-                hasTaken ? 'पुन्हा सराव चाचणी द्या' : 'चाचणी सुरू करा (Start Test)',
+                hasTaken
+                    ? context.tr('portal_retake_test')
+                    : context.tr('portal_start_test'),
                 style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
               ),
             ),

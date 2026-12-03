@@ -9,9 +9,9 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/constants/app_colors.dart';
 import '../../core/services/marathi_date_formatter.dart';
+import '../../core/services/pdf_helper.dart';
 import '../../data/models/student_model.dart';
 import '../../data/models/general_register_extract_model.dart';
-import '../../data/local/sample_data.dart';
 import '../../providers/app_state_provider.dart';
 import '../../widgets/school_logo_widget.dart';
 
@@ -53,12 +53,39 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
-    final allStudents = state.students;
+    final currentUser = state.currentUser;
+    final isBlocked = (currentUser?.isStudent ?? false) || (currentUser?.isPeon ?? false);
+    final screenW = MediaQuery.of(context).size.width;
+    final isMobile = screenW < 760;
+
+    if (isBlocked) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('रजिस्टर नंबर १ चा उतारा (GR Extract)')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'या विभागासाठी प्रवेश अनुमती नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final allStudents = state.accessibleStudents;
     final school = state.school;
 
-    // Filter students by type (Current vs Ex), Academic Year, Class, Div, and Search Query
     final filteredStudents = allStudents.where((s) {
-      // Check if student has LC (ex-student)
       final hasLc = state.leavingCertificates.any((l) => l.studentId == s.id);
       if (_studentTypeFilter == 'CURRENT' && hasLc) return false;
       if (_studentTypeFilter == 'EX' && !hasLc) return false;
@@ -69,7 +96,7 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
       final q = _searchQuery.trim().toLowerCase();
       final matchesSearch = q.isEmpty ||
           s.studentNameMr.toLowerCase().contains(q) ||
-          s.grNo.contains(q) ||
+          s.grNo.toLowerCase().contains(q) ||
           s.studentNameEn.toLowerCase().contains(q) ||
           s.saralId.toLowerCase().contains(q);
       return matchesYear && matchesStd && matchesDiv && matchesSearch;
@@ -79,110 +106,142 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
       _selectedStudentId = filteredStudents.first.id;
     }
 
-    final currentStudent = allStudents.firstWhere(
-      (s) => s.id == _selectedStudentId,
-      orElse: () => filteredStudents.isNotEmpty
-          ? filteredStudents.first
-          : (allStudents.isNotEmpty ? allStudents.first : SampleData.defaultStudents.first),
-    );
+    final currentStudent = allStudents.isEmpty
+        ? null
+        : allStudents.firstWhere(
+            (s) => s.id == _selectedStudentId,
+            orElse: () => filteredStudents.isNotEmpty ? filteredStudents.first : allStudents.first,
+          );
 
-    final extract = state.getOrCreateGrExtract(currentStudent);
+    if (currentStudent == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('रजिस्टर नंबर १ चा उतारा', overflow: TextOverflow.ellipsis)),
+        body: const Center(child: Text('उताऱ्यासाठी विद्यार्थी उपलब्ध नाहीत.')),
+      );
+    }
+
+    final extract = state.grExtracts.where((g) => g.studentId == currentStudent.id).firstOrNull ??
+        state.buildGrExtractPreview(currentStudent);
+    final canEdit = state.canEditStudentRecord(currentStudent.standard, currentStudent.division);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text(
           'रजिस्टर नंबर १ चा उतारा (General Register Extract)',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: OutlinedButton.icon(
-              onPressed: () => _openEditDialog(context, state, extract, currentStudent),
-              icon: const Icon(Icons.edit_note, size: 18),
-              label: const Text('उतारा संपादन करा (Edit)'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.white,
-                side: const BorderSide(color: Colors.white70),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ElevatedButton.icon(
-              onPressed: () => _printBrowserHtml(context, state, extract),
-              icon: const Icon(Icons.open_in_browser, size: 18),
-              label: const Text('ब्राउझर प्रिंट (HTML Print)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: ElevatedButton.icon(
-              onPressed: () => _printPdf(context, state, extract),
-              icon: const Icon(Icons.print, size: 18),
-              label: const Text('प्रिंट / PDF जतन करा'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD32F2F),
-                foregroundColor: Colors.white,
-              ),
-            ),
-          ),
-        ],
+        actions: screenW < 960
+            ? [
+                PopupMenuButton<String>(
+                  onSelected: (action) {
+                    if (action == 'edit' && canEdit) {
+                      _openEditDialog(context, state, extract, currentStudent);
+                    } else if (action == 'html') {
+                      _printBrowserHtml(context, state, extract);
+                    } else if (action == 'pdf') {
+                      _printPdf(context, state, extract);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (canEdit)
+                      const PopupMenuItem(value: 'edit', child: Text('उतारा संपादन करा')),
+                    const PopupMenuItem(value: 'html', child: Text('ब्राउझर प्रिंट (HTML)')),
+                    const PopupMenuItem(value: 'pdf', child: Text('प्रिंट / PDF जतन करा')),
+                  ],
+                ),
+              ]
+            : [
+                if (canEdit)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _openEditDialog(context, state, extract, currentStudent),
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: const Text('उतारा संपादन करा (Edit)'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white70),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ElevatedButton.icon(
+                    onPressed: () => _printBrowserHtml(context, state, extract),
+                    icon: const Icon(Icons.open_in_browser, size: 18),
+                    label: const Text('ब्राउझर प्रिंट (HTML Print)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF10B981),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: ElevatedButton.icon(
+                    onPressed: () => _printPdf(context, state, extract),
+                    icon: const Icon(Icons.print, size: 18),
+                    label: const Text('प्रिंट / PDF जतन करा'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFD32F2F),
+                      foregroundColor: Colors.white,
+                    ),
+                  ),
+                ),
+              ],
       ),
       body: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Left Sidebar Filter & Student Selector (Select2 Style)
-          Container(
-            width: 360,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(right: BorderSide(color: Color(0xFFE2E8F0))),
-            ),
-            child: Column(
-              children: [
-                // Filter Controls Box
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF8FAFC),
-                    border: Border(
-                      bottom: BorderSide(color: Color(0xFFE2E8F0)),
-                      left: BorderSide(color: Color(0xFFD32F2F), width: 4),
+          if (!isMobile)
+            Container(
+              width: 320,
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(right: BorderSide(color: Color(0xFFE2E8F0))),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF8FAFC),
+                      border: Border(
+                        bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                        left: BorderSide(color: Color(0xFFD32F2F), width: 4),
+                      ),
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Expanded(
-                            child: Row(
-                              children: [
-                                Icon(Icons.person_search, size: 18, color: Color(0xFFD32F2F)),
-                                SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    'विद्यार्थी शोधा व निवडा',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD32F2F)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Expanded(
+                              child: Row(
+                                children: [
+                                  Icon(Icons.person_search, size: 18, color: Color(0xFFD32F2F)),
+                                  SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      'विद्यार्थी शोधा व निवडा',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFD32F2F)),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          if (_searchQuery.isNotEmpty || _selectedYearIdFilter != null || _selectedStdFilter != null || _selectedDivFilter != null || _studentTypeFilter != 'ALL')
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _searchQuery = '';
+                            if (_searchQuery.isNotEmpty || _selectedYearIdFilter != null || _selectedStdFilter != null || _selectedDivFilter != null || _studentTypeFilter != 'ALL')
+                              InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _searchQuery = '';
                                   _searchCtrl.clear();
                                   _selectedYearIdFilter = null;
                                   _selectedStdFilter = null;
@@ -236,7 +295,7 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                                 child: Text('शैक्षणिक वर्ष: सर्व वर्षे (All Years)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D6EFD))),
                               ),
                               ...state.academicYears.map((y) {
-                                final count = state.students.where((s) => s.academicYearId == y.id).length;
+                                final count = allStudents.where((s) => s.academicYearId == y.id).length;
                                 final isActive = y.id == state.currentYear.id;
                                 return DropdownMenuItem<String?>(
                                   value: y.id,
@@ -283,7 +342,7 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                                       child: Text('सर्व वर्ग', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                                     ),
                                     ...state.availableStandards.map((std) {
-                                      final count = state.students.where((s) => (_selectedYearIdFilter == null || s.academicYearId == _selectedYearIdFilter) && s.standard == std).length;
+                                      final count = allStudents.where((s) => (_selectedYearIdFilter == null || s.academicYearId == _selectedYearIdFilter) && s.standard == std).length;
                                       return DropdownMenuItem<int?>(
                                         value: std,
                                         child: Text('${MarathiDateFormatter.classToMarathi(std)} ($count)', style: const TextStyle(fontSize: 12)),
@@ -451,13 +510,15 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                                     fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
                                   ),
                                 ),
-                                subtitle: Row(
+                                subtitle: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Text(
                                       'इ. ${MarathiDateFormatter.classToMarathi(stu.standard)} (${stu.division})',
                                       style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                                     ),
-                                    const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                       decoration: BoxDecoration(
@@ -495,13 +556,45 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
           // Main Center Content: Certificate Options Bar & Preview Canvas
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(isMobile ? 12 : 24),
               child: Column(
                 children: [
-                  // Top Copy Type Selector & Toolbar (matching general-register.php style)
+                  if (isMobile)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: DropdownButtonFormField<String>(
+                          value: currentStudent.id,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: 'विद्यार्थी निवडा (${filteredStudents.length})',
+                            isDense: true,
+                            border: const OutlineInputBorder(),
+                          ),
+                          items: (filteredStudents.isNotEmpty ? filteredStudents : allStudents)
+                              .map(
+                                (stu) => DropdownMenuItem(
+                                  value: stu.id,
+                                  child: Text(
+                                    '${stu.studentNameMr} (GR: ${stu.grNo}, इ.${stu.standard})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) setState(() => _selectedStudentId = val);
+                          },
+                        ),
+                      ),
+                    ),
+
+                  // Top Copy Type Selector & Toolbar
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    margin: const EdgeInsets.only(bottom: 20),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    margin: const EdgeInsets.only(bottom: 16),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(10),
@@ -514,17 +607,21 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                         ),
                       ],
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 12,
+                      runSpacing: 10,
                       children: [
-                        // Copy Type Segmented Controls (मूळ / द्वितीय)
-                        Row(
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 10,
+                          runSpacing: 8,
                           children: [
                             const Text(
                               'उतारा प्रत निवडा:',
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFF1E293B)),
                             ),
-                            const SizedBox(width: 12),
                             Container(
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(6),
@@ -538,7 +635,7 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                                       state.updateGrExtractCopyType(extract, 'Original');
                                     },
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                                       decoration: BoxDecoration(
                                         color: extract.copyType == 'Original' ? const Color(0xFF1E293B) : Colors.transparent,
                                         borderRadius: const BorderRadius.horizontal(left: Radius.circular(5)),
@@ -558,7 +655,7 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                                       state.updateGrExtractCopyType(extract, 'Duplicate');
                                     },
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                                       decoration: BoxDecoration(
                                         color: extract.copyType == 'Duplicate' ? const Color(0xFF1E293B) : Colors.transparent,
                                         borderRadius: const BorderRadius.horizontal(right: Radius.circular(5)),
@@ -576,7 +673,6 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 12),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               decoration: BoxDecoration(
@@ -597,40 +693,42 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                             ),
                           ],
                         ),
-
-                        // Action Buttons
-                        Row(
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed: () => _openEditDialog(context, state, extract, currentStudent),
-                              icon: const Icon(Icons.edit, size: 16),
-                              label: const Text('माहिती संपादित करा'),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFF0D6EFD),
-                                side: const BorderSide(color: Color(0xFF0D6EFD)),
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        if (canEdit)
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () => _openEditDialog(context, state, extract, currentStudent),
+                                icon: const Icon(Icons.edit, size: 16),
+                                label: const Text('माहिती संपादित करा'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF0D6EFD),
+                                  side: const BorderSide(color: Color(0xFF0D6EFD)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            ElevatedButton.icon(
-                              onPressed: () => _printBrowserHtml(context, state, extract),
-                              icon: const Icon(Icons.print, size: 16),
-                              label: const Text('🖨️ प्रिंट (Print)'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFFD32F2F),
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                              ElevatedButton.icon(
+                                onPressed: () => _printBrowserHtml(context, state, extract),
+                                icon: const Icon(Icons.print, size: 16),
+                                label: const Text('प्रिंट (Print)'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFD32F2F),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
 
                   // ==================== THE PRINT CARD (रजिस्टर नंबर १ चा उतारा) ====================
                   Center(
-                    child: Container(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Container(
                       width: 800,
                       padding: const EdgeInsets.all(32),
                       decoration: BoxDecoration(
@@ -868,6 +966,7 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
                       ),
                     ),
                   ),
+                ),
                   const SizedBox(height: 40),
                 ],
               ),
@@ -1460,6 +1559,11 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
 </html>
 ''';
 
+    if (!Platform.isWindows && !Platform.isMacOS && !Platform.isLinux) {
+      await _printPdf(context, state, extract);
+      return;
+    }
+
     try {
       final tempDir = Directory.systemTemp;
       final file = File('${tempDir.path}/gr_extract_${extract.studentId}.html');
@@ -1467,8 +1571,10 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
 
       if (Platform.isWindows) {
         await Process.run('cmd', ['/c', 'start', '', file.path]);
-      } else {
+      } else if (Platform.isMacOS) {
         await Process.run('open', [file.path]);
+      } else if (Platform.isLinux) {
+        await Process.run('xdg-open', [file.path]);
       }
     } catch (e) {
       if (context.mounted) {
@@ -1481,9 +1587,10 @@ class _GeneralRegisterExtractScreenState extends State<GeneralRegisterExtractScr
 
   // ==================== VECTOR HIGH-RES PDF PRINT ====================
   Future<void> _printPdf(BuildContext context, AppStateProvider state, GeneralRegisterExtractModel extract) async {
-    final doc = pw.Document();
-    final font = await PdfGoogleFonts.notoSansDevanagariRegular();
-    final fontBold = await PdfGoogleFonts.notoSansDevanagariBold();
+    final theme = await PdfHelper.buildTheme();
+    final doc = pw.Document(theme: theme);
+    final font = theme.defaultTextStyle.font!;
+    final fontBold = theme.defaultTextStyle.fontBold!;
     final school = state.school;
     final String casteFull = [extract.caste, extract.subCaste].where((s) => s.trim().isNotEmpty).join(' ');
     final String dobFormatted = _formatDate(extract.dob);

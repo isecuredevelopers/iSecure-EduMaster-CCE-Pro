@@ -8,10 +8,10 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../core/constants/app_colors.dart';
 import '../../core/services/marathi_date_formatter.dart';
+import '../../core/services/pdf_helper.dart';
 import '../../providers/app_state_provider.dart';
 import '../../data/models/student_model.dart';
 import '../../data/models/leaving_certificate_model.dart';
-import '../../data/local/sample_data.dart';
 import '../../widgets/school_logo_widget.dart';
 
 class LeavingCertificateScreen extends StatefulWidget {
@@ -51,10 +51,38 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
-    final allStudents = state.students;
+    final currentUser = state.currentUser;
+    final isBlocked = (currentUser?.isStudent ?? false) || (currentUser?.isPeon ?? false);
+    final screenW = MediaQuery.of(context).size.width;
+    final isMobile = screenW < 760;
+
+    if (isBlocked) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('शाळा सोडल्याचा दाखला (LC)')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'या विभागासाठी प्रवेश अनुमती नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final allStudents = state.accessibleStudents;
     final school = state.school;
 
-    // Filter students by Academic Year, Class, Division and Search Query
     final filteredStudents = allStudents.where((s) {
       final matchesYear = _selectedYearIdFilter == null || s.academicYearId == _selectedYearIdFilter;
       final matchesStd = _selectedStdFilter == null || s.standard == _selectedStdFilter;
@@ -62,7 +90,7 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
       final q = _searchQuery.trim().toLowerCase();
       final matchesSearch = q.isEmpty ||
           s.studentNameMr.toLowerCase().contains(q) ||
-          s.grNo.contains(q) ||
+          s.grNo.toLowerCase().contains(q) ||
           s.studentNameEn.toLowerCase().contains(q) ||
           s.saralId.toLowerCase().contains(q);
       return matchesYear && matchesStd && matchesDiv && matchesSearch;
@@ -72,475 +100,552 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
       _selectedStudentId = filteredStudents.first.id;
     }
 
-    final currentStudent = allStudents.firstWhere(
-      (s) => s.id == _selectedStudentId,
-      orElse: () => filteredStudents.isNotEmpty
-          ? filteredStudents.first
-          : (allStudents.isNotEmpty ? allStudents.first : SampleData.defaultStudents.first),
-    );
+    final currentStudent = allStudents.isEmpty
+        ? null
+        : allStudents.firstWhere(
+            (s) => s.id == _selectedStudentId,
+            orElse: () => filteredStudents.isNotEmpty ? filteredStudents.first : allStudents.first,
+          );
 
-    final lc = state.getOrCreateLeavingCertificate(currentStudent);
+    if (currentStudent == null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('शाळा सोडल्याचा दाखला (LC)', overflow: TextOverflow.ellipsis)),
+        body: const Center(child: Text('दाखल्यासाठी विद्यार्थी उपलब्ध नाहीत.')),
+      );
+    }
+
+    final lc = state.leavingCertificates.where((l) => l.studentId == currentStudent.id).firstOrNull ??
+        state.buildLeavingCertificatePreview(currentStudent);
+    final canEditLc = state.canEditStudentRecord(currentStudent.standard, currentStudent.division);
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text(
           'शाळा सोडल्याचा दाखला (School Leaving Certificate - LC)',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
-        actions: [
-          // Official Issue LC / Revoke App Access Button
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ElevatedButton.icon(
-              onPressed: () => _toggleIssueLc(context, state, currentStudent, lc),
-              icon: Icon(
-                state.isStudentLeftSchool(currentStudent) ? Icons.lock_open : Icons.lock_person,
-                size: 18,
-              ),
-              label: Text(
-                state.isStudentLeftSchool(currentStudent)
-                    ? 'दाखला रद्द करा (ॲप चालू करा)'
-                    : 'दाखला वितरित करा (ॲप बंद करा)',
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: state.isStudentLeftSchool(currentStudent)
-                    ? const Color(0xFFDC2626)
-                    : const Color(0xFF059669),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ElevatedButton.icon(
-              onPressed: () => _openEditDialog(context, state, lc, currentStudent),
-              icon: const Icon(Icons.edit_note, size: 18),
-              label: const Text('दाखला माहिती संपादित करा'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0D6EFD),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ElevatedButton.icon(
-              onPressed: () => _printBrowserHtml(context, state, lc),
-              icon: const Icon(Icons.language, size: 18),
-              label: const Text('ब्राउझर प्रिंट (Exact HTML)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: ElevatedButton.icon(
-              onPressed: () => _printPdf(context, state, lc),
-              icon: const Icon(Icons.print, size: 18),
-              label: const Text('दाखला प्रिंट करा (PDF)'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD32F2F),
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              ),
-            ),
-          ),
-        ],
+        actions: screenW < 1120
+            ? [
+                if (canEditLc)
+                  IconButton(
+                    icon: Icon(
+                      state.isStudentLeftSchool(currentStudent) ? Icons.lock_open : Icons.lock_person,
+                      color: state.isStudentLeftSchool(currentStudent)
+                          ? const Color(0xFFDC2626)
+                          : const Color(0xFF059669),
+                    ),
+                    tooltip: state.isStudentLeftSchool(currentStudent)
+                        ? 'दाखला रद्द करा'
+                        : 'दाखला वितरित करा',
+                    onPressed: () => _toggleIssueLc(context, state, currentStudent, lc),
+                  ),
+                PopupMenuButton<String>(
+                  onSelected: (action) {
+                    if (action == 'edit' && canEditLc) {
+                      _openEditDialog(context, state, lc, currentStudent);
+                    } else if (action == 'html') {
+                      _printBrowserHtml(context, state, lc);
+                    } else if (action == 'pdf') {
+                      _printPdf(context, state, lc);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (canEditLc)
+                      const PopupMenuItem(value: 'edit', child: Text('दाखला माहिती संपादित करा')),
+                    const PopupMenuItem(value: 'html', child: Text('ब्राउझर प्रिंट (HTML)')),
+                    const PopupMenuItem(value: 'pdf', child: Text('दाखला प्रिंट करा (PDF)')),
+                  ],
+                ),
+              ]
+            : [
+                if (canEditLc) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: ElevatedButton.icon(
+                      onPressed: () => _toggleIssueLc(context, state, currentStudent, lc),
+                      icon: Icon(
+                        state.isStudentLeftSchool(currentStudent) ? Icons.lock_open : Icons.lock_person,
+                        size: 18,
+                      ),
+                      label: Text(
+                        state.isStudentLeftSchool(currentStudent)
+                            ? 'दाखला रद्द करा (ॲप चालू करा)'
+                            : 'दाखला वितरित करा (ॲप बंद करा)',
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: state.isStudentLeftSchool(currentStudent)
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFF059669),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: ElevatedButton.icon(
+                      onPressed: () => _openEditDialog(context, state, lc, currentStudent),
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: const Text('दाखला माहिती संपादित करा'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D6EFD),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                  ),
+                ],
+                Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: ElevatedButton.icon(
+                    onPressed: () => _printBrowserHtml(context, state, lc),
+                    icon: const Icon(Icons.language, size: 18),
+                    label: const Text('ब्राउझर प्रिंट (HTML)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF4F46E5),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: ElevatedButton.icon(
+                    onPressed: () => _printPdf(context, state, lc),
+                    icon: const Icon(Icons.print, size: 18),
+                    label: const Text('दाखला प्रिंट करा (PDF)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFD32F2F),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    ),
+                  ),
+                ),
+              ],
       ),
       body: Row(
         children: [
-          // Left Sidebar: Student Selection Panel with Name, Class, Academic Year Filters
-          Container(
-            width: 330,
-            color: Colors.white,
-            child: Column(
-              children: [
-                // Filter Control Box
-                Container(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
-                  color: const Color(0xFFF8FAFC),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.filter_alt, size: 18, color: Color(0xFF0D6EFD)),
-                              SizedBox(width: 6),
-                              Text(
-                                'विद्यार्थी निवडा (Filters)',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
-                              ),
-                            ],
-                          ),
-                          if (_selectedYearIdFilter != null || _selectedStdFilter != null || _selectedDivFilter != null || _searchQuery.isNotEmpty)
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _selectedYearIdFilter = null;
-                                  _selectedStdFilter = null;
-                                  _selectedDivFilter = null;
-                                  _searchQuery = '';
-                                  _searchCtrl.clear();
-                                });
-                              },
-                              child: const Text(
-                                'सर्व रिसेट (Reset)',
-                                style: TextStyle(color: Color(0xFFDC2626), fontSize: 11, fontWeight: FontWeight.bold),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      // 1. Academic Year Filter Dropdown
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                          borderRadius: BorderRadius.circular(6),
-                          color: Colors.white,
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<String?>(
-                            value: _selectedYearIdFilter,
-                            isExpanded: true,
-                            hint: const Text('शैक्षणिक वर्ष: सर्व वर्षे', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                            items: [
-                              const DropdownMenuItem<String?>(
-                                value: null,
-                                child: Text('शैक्षणिक वर्ष: सर्व वर्षे (All Years)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D6EFD))),
-                              ),
-                              ...state.academicYears.map((y) {
-                                final count = state.students.where((s) => s.academicYearId == y.id).length;
-                                final isActive = y.id == state.currentYear.id;
-                                return DropdownMenuItem<String?>(
-                                  value: y.id,
-                                  child: Text(
-                                    'सन ${y.yearName}${isActive ? " (चालू)" : ""} - $count विद्यार्थी',
-                                    style: TextStyle(fontSize: 12, fontWeight: isActive ? FontWeight.bold : FontWeight.normal),
-                                  ),
-                                );
-                              }),
-                            ],
-                            onChanged: (val) {
-                              setState(() {
-                                _selectedYearIdFilter = val;
-                                if (!filteredStudents.any((s) => s.id == _selectedStudentId) && filteredStudents.isNotEmpty) {
-                                  _selectedStudentId = filteredStudents.first.id;
-                                }
-                              });
-                            },
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // 2. Class & Division Filter Row
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
-                                borderRadius: BorderRadius.circular(6),
-                                color: Colors.white,
-                              ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<int?>(
-                                  value: _selectedStdFilter,
-                                  isExpanded: true,
-                                  hint: const Text('इयत्ता: सर्व वर्ग', style: TextStyle(fontSize: 12)),
-                                  items: [
-                                    const DropdownMenuItem<int?>(
-                                      value: null,
-                                      child: Text('सर्व वर्ग', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                                    ),
-                                    ...state.availableStandards.map((std) {
-                                      final count = state.students.where((s) => (_selectedYearIdFilter == null || s.academicYearId == _selectedYearIdFilter) && s.standard == std).length;
-                                      return DropdownMenuItem<int?>(
-                                        value: std,
-                                        child: Text('${MarathiDateFormatter.classToMarathi(std)} ($count)', style: const TextStyle(fontSize: 12)),
-                                      );
-                                    }),
-                                  ],
-                                  onChanged: (val) {
-                                    setState(() {
-                                      _selectedStdFilter = val;
-                                      if (!filteredStudents.any((s) => s.id == _selectedStudentId) && filteredStudents.isNotEmpty) {
-                                        _selectedStudentId = filteredStudents.first.id;
-                                      }
-                                    });
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 2,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                              decoration: BoxDecoration(
-                                border: Border.all(color: const Color(0xFFCBD5E1)),
-                                borderRadius: BorderRadius.circular(6),
-                                color: Colors.white,
-                              ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String?>(
-                                  value: _selectedDivFilter,
-                                  isExpanded: true,
-                                  hint: const Text('तुकडी', style: TextStyle(fontSize: 12)),
-                                  items: [
-                                    const DropdownMenuItem<String?>(
-                                      value: null,
-                                      child: Text('सर्व तुकडी', style: TextStyle(fontSize: 12)),
-                                    ),
-                                    ...state.availableDivisions.map((div) {
-                                      return DropdownMenuItem<String?>(
-                                        value: div,
-                                        child: Text('तुक. $div', style: const TextStyle(fontSize: 12)),
-                                      );
-                                    }),
-                                  ],
-                                  onChanged: (val) {
-                                    setState(() {
-                                      _selectedDivFilter = val;
-                                    });
-                                  },
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      // 3. Search Box with Clear Button
-                      TextField(
-                        controller: _searchCtrl,
-                        decoration: InputDecoration(
-                          hintText: 'विद्यार्थ्याचे नाव किंवा GR No. शोधा...',
-                          hintStyle: const TextStyle(fontSize: 12),
-                          prefixIcon: const Icon(Icons.search, size: 18),
-                          suffixIcon: _searchQuery.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear, size: 16),
-                                  onPressed: () {
-                                    setState(() {
-                                      _searchCtrl.clear();
-                                      _searchQuery = '';
-                                    });
-                                  },
-                                )
-                              : null,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-                          fillColor: Colors.white,
-                          filled: true,
-                        ),
-                        onChanged: (val) {
-                          setState(() => _searchQuery = val);
-                        },
-                      ),
-                      const SizedBox(height: 6),
-
-                      // Count Badge
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'सापडलेले विद्यार्थी: ${filteredStudents.length}',
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0D6EFD)),
-                          ),
-                          if (_selectedYearIdFilter != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFEFF6FF),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: const Color(0xFFBFDBFE)),
-                              ),
-                              child: Text(
-                                state.academicYears.firstWhere((y) => y.id == _selectedYearIdFilter, orElse: () => state.currentYear).yearName,
-                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-
-                // 4. Student List with Year, Class, GR & LC Badges
-                Expanded(
-                  child: filteredStudents.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+          if (!isMobile) ...[
+            // Left Sidebar: Student Selection Panel with Name, Class, Academic Year Filters
+            Container(
+              width: 310,
+              color: Colors.white,
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                    color: const Color(0xFFF8FAFC),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Row(
                               children: [
-                                const Icon(Icons.person_search, size: 42, color: AppColors.textMuted),
-                                const SizedBox(height: 8),
-                                const Text('कोणतेही विद्यार्थी आढळले नाहीत', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
-                                const SizedBox(height: 4),
-                                const Text('कृपया फिल्टर बदलून किंवा नाव पुन्हा शोधून पहा.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
-                                const SizedBox(height: 12),
-                                ElevatedButton.icon(
-                                  onPressed: () {
-                                    setState(() {
-                                      _selectedYearIdFilter = null;
-                                      _selectedStdFilter = null;
-                                      _selectedDivFilter = null;
-                                      _searchQuery = '';
-                                      _searchCtrl.clear();
-                                    });
-                                  },
-                                  icon: const Icon(Icons.refresh, size: 14),
-                                  label: const Text('सर्व दाखवा (Reset Filters)', style: TextStyle(fontSize: 12)),
-                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D6EFD)),
+                                Icon(Icons.filter_alt, size: 18, color: Color(0xFF0D6EFD)),
+                                SizedBox(width: 6),
+                                Text(
+                                  'विद्यार्थी निवडा (Filters)',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.textPrimary),
                                 ),
                               ],
                             ),
-                          ),
-                        )
-                      : ListView.separated(
-                          itemCount: filteredStudents.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1),
-                          itemBuilder: (context, idx) {
-                            final stu = filteredStudents[idx];
-                            final isSelected = stu.id == _selectedStudentId;
-                            final existingLc = state.leavingCertificates.where((l) => l.studentId == stu.id).toList();
-                            final hasLc = existingLc.isNotEmpty;
-                            final year = state.academicYears.firstWhere((y) => y.id == stu.academicYearId, orElse: () => state.currentYear);
-
-                            return ListTile(
-                              selected: isSelected,
-                              selectedTileColor: const Color(0xFFEFF6FF),
-                              dense: true,
-                              title: Text(
-                                stu.studentNameMr,
-                                style: TextStyle(
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                  fontSize: 13,
-                                  color: isSelected ? const Color(0xFF0D6EFD) : AppColors.textPrimary,
+                            if (_selectedYearIdFilter != null || _selectedStdFilter != null || _selectedDivFilter != null || _searchQuery.isNotEmpty)
+                              InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedYearIdFilter = null;
+                                    _selectedStdFilter = null;
+                                    _selectedDivFilter = null;
+                                    _searchQuery = '';
+                                    _searchCtrl.clear();
+                                  });
+                                },
+                                child: const Text(
+                                  'सर्व रिसेट (Reset)',
+                                  style: TextStyle(color: Color(0xFFDC2626), fontSize: 11, fontWeight: FontWeight.bold),
                                 ),
                               ),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const SizedBox(height: 3),
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFF1F5F9),
-                                          borderRadius: BorderRadius.circular(4),
-                                          border: Border.all(color: const Color(0xFFCBD5E1)),
-                                        ),
-                                        child: Text(
-                                          'GR: ${stu.grNo}',
-                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFEFF6FF),
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          '${MarathiDateFormatter.classToMarathi(stu.standard)} (${stu.division})',
-                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                                        decoration: BoxDecoration(
-                                          color: const Color(0xFFFEF3C7),
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          year.yearName,
-                                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  if (state.isStudentLeftSchool(stu)) ...[
-                                    const SizedBox(height: 3),
-                                    Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFEE2E2),
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: const Color(0xFFFCA5A5)),
-                                          ),
-                                          child: Text(
-                                            '🔒 शाळा सोडली (LC क्र. ${stu.lcNo ?? ""}) • ॲप बंद',
-                                            style: const TextStyle(fontSize: 9, color: Color(0xFFDC2626), fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                      ],
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+
+                        // 1. Academic Year Filter Dropdown
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                            borderRadius: BorderRadius.circular(6),
+                            color: Colors.white,
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String?>(
+                              value: _selectedYearIdFilter,
+                              isExpanded: true,
+                              hint: const Text('शैक्षणिक वर्ष: सर्व वर्षे', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text('शैक्षणिक वर्ष: सर्व वर्षे (All Years)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF0D6EFD))),
+                                ),
+                                ...state.academicYears.map((y) {
+                                  final count = allStudents.where((s) => s.academicYearId == y.id).length;
+                                  final isActive = y.id == state.currentYear.id;
+                                  return DropdownMenuItem<String?>(
+                                    value: y.id,
+                                    child: Text(
+                                      'सन ${y.yearName}${isActive ? " (चालू)" : ""} - $count विद्यार्थी',
+                                      style: TextStyle(fontSize: 12, fontWeight: isActive ? FontWeight.bold : FontWeight.normal),
                                     ),
-                                  ] else if (hasLc) ...[
-                                    const SizedBox(height: 3),
-                                    Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFDCFCE7),
-                                            borderRadius: BorderRadius.circular(4),
-                                            border: Border.all(color: const Color(0xFF86EFAC)),
-                                          ),
-                                          child: Text(
-                                            '✓ दाखला तयार (क्र. ${MarathiDateFormatter.toMarathiNumber(existingLc.first.lcNo)})',
-                                            style: const TextStyle(fontSize: 9, color: Color(0xFF166534), fontWeight: FontWeight.bold),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ],
-                              ),
-                              onTap: () {
-                                setState(() => _selectedStudentId = stu.id);
+                                  );
+                                }),
+                              ],
+                              onChanged: (val) {
+                                setState(() {
+                                  _selectedYearIdFilter = val;
+                                  if (!filteredStudents.any((s) => s.id == _selectedStudentId) && filteredStudents.isNotEmpty) {
+                                    _selectedStudentId = filteredStudents.first.id;
+                                  }
+                                });
                               },
-                            );
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+
+                        // 2. Class & Division Filter Row
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  borderRadius: BorderRadius.circular(6),
+                                  color: Colors.white,
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<int?>(
+                                    value: _selectedStdFilter,
+                                    isExpanded: true,
+                                    hint: const Text('इयत्ता: सर्व वर्ग', style: TextStyle(fontSize: 12)),
+                                    items: [
+                                      const DropdownMenuItem<int?>(
+                                        value: null,
+                                        child: Text('सर्व वर्ग', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                                      ),
+                                      ...state.availableStandards.map((std) {
+                                        final count = allStudents.where((s) => (_selectedYearIdFilter == null || s.academicYearId == _selectedYearIdFilter) && s.standard == std).length;
+                                        return DropdownMenuItem<int?>(
+                                          value: std,
+                                          child: Text('${MarathiDateFormatter.classToMarathi(std)} ($count)', style: const TextStyle(fontSize: 12)),
+                                        );
+                                      }),
+                                    ],
+                                    onChanged: (val) {
+                                      setState(() {
+                                        _selectedStdFilter = val;
+                                        if (!filteredStudents.any((s) => s.id == _selectedStudentId) && filteredStudents.isNotEmpty) {
+                                          _selectedStudentId = filteredStudents.first.id;
+                                        }
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: const Color(0xFFCBD5E1)),
+                                  borderRadius: BorderRadius.circular(6),
+                                  color: Colors.white,
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String?>(
+                                    value: _selectedDivFilter,
+                                    isExpanded: true,
+                                    hint: const Text('तुकडी', style: TextStyle(fontSize: 12)),
+                                    items: [
+                                      const DropdownMenuItem<String?>(
+                                        value: null,
+                                        child: Text('सर्व तुकडी', style: TextStyle(fontSize: 12)),
+                                      ),
+                                      ...state.availableDivisions.map((div) {
+                                        return DropdownMenuItem<String?>(
+                                          value: div,
+                                          child: Text('तुक. $div', style: const TextStyle(fontSize: 12)),
+                                        );
+                                      }),
+                                    ],
+                                    onChanged: (val) {
+                                      setState(() {
+                                        _selectedDivFilter = val;
+                                      });
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+
+                        // 3. Search Box with Clear Button
+                        TextField(
+                          controller: _searchCtrl,
+                          decoration: InputDecoration(
+                            hintText: 'विद्यार्थ्याचे नाव किंवा GR No. शोधा...',
+                            hintStyle: const TextStyle(fontSize: 12),
+                            prefixIcon: const Icon(Icons.search, size: 18),
+                            suffixIcon: _searchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () {
+                                      setState(() {
+                                        _searchCtrl.clear();
+                                        _searchQuery = '';
+                                      });
+                                    },
+                                  )
+                                : null,
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                            fillColor: Colors.white,
+                            filled: true,
+                          ),
+                          onChanged: (val) {
+                            setState(() => _searchQuery = val);
                           },
                         ),
-                ),
-              ],
+                        const SizedBox(height: 6),
+
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'सापडलेले विद्यार्थी: ${filteredStudents.length}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0D6EFD)),
+                            ),
+                            if (_selectedYearIdFilter != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEFF6FF),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: Border.all(color: const Color(0xFFBFDBFE)),
+                                ),
+                                child: Text(
+                                  state.academicYears.firstWhere((y) => y.id == _selectedYearIdFilter, orElse: () => state.currentYear).yearName,
+                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+
+                  // 4. Student List with Year, Class, GR & LC Badges
+                  Expanded(
+                    child: filteredStudents.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.person_search, size: 42, color: AppColors.textMuted),
+                                  const SizedBox(height: 8),
+                                  const Text('कोणतेही विद्यार्थी आढळले नाहीत', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
+                                  const SizedBox(height: 4),
+                                  const Text('कृपया फिल्टर बदलून किंवा नाव पुन्हा शोधून पहा.', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                                  const SizedBox(height: 12),
+                                  ElevatedButton.icon(
+                                    onPressed: () {
+                                      setState(() {
+                                        _selectedYearIdFilter = null;
+                                        _selectedStdFilter = null;
+                                        _selectedDivFilter = null;
+                                        _searchQuery = '';
+                                        _searchCtrl.clear();
+                                      });
+                                    },
+                                    icon: const Icon(Icons.refresh, size: 14),
+                                    label: const Text('सर्व दाखवा (Reset Filters)', style: TextStyle(fontSize: 12)),
+                                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D6EFD)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            itemCount: filteredStudents.length,
+                            separatorBuilder: (_, __) => const Divider(height: 1),
+                            itemBuilder: (context, idx) {
+                              final stu = filteredStudents[idx];
+                              final isSelected = stu.id == _selectedStudentId;
+                              final existingLc = state.leavingCertificates.where((l) => l.studentId == stu.id).toList();
+                              final hasLc = existingLc.isNotEmpty;
+                              final year = state.academicYears.firstWhere((y) => y.id == stu.academicYearId, orElse: () => state.currentYear);
+
+                              return ListTile(
+                                selected: isSelected,
+                                selectedTileColor: const Color(0xFFEFF6FF),
+                                dense: true,
+                                title: Text(
+                                  stu.studentNameMr,
+                                  style: TextStyle(
+                                    fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                    fontSize: 13,
+                                    color: isSelected ? const Color(0xFF0D6EFD) : AppColors.textPrimary,
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFF1F5F9),
+                                            borderRadius: BorderRadius.circular(4),
+                                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                                          ),
+                                          child: Text(
+                                            'GR: ${stu.grNo}',
+                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEFF6FF),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            '${MarathiDateFormatter.classToMarathi(stu.standard)} (${stu.division})',
+                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFEF3C7),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            year.yearName,
+                                            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (state.isStudentLeftSchool(stu)) ...[
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFEE2E2),
+                                              borderRadius: BorderRadius.circular(4),
+                                              border: Border.all(color: const Color(0xFFFCA5A5)),
+                                            ),
+                                            child: Text(
+                                              'शाळा सोडली (LC क्र. ${stu.lcNo ?? ""}) • ॲप बंद',
+                                              style: const TextStyle(fontSize: 9, color: Color(0xFFDC2626), fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ] else if (hasLc) ...[
+                                      const SizedBox(height: 3),
+                                      Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFDCFCE7),
+                                              borderRadius: BorderRadius.circular(4),
+                                              border: Border.all(color: const Color(0xFF86EFAC)),
+                                            ),
+                                            child: Text(
+                                              '✓ दाखला तयार (क्र. ${MarathiDateFormatter.toMarathiNumber(existingLc.first.lcNo)})',
+                                              style: const TextStyle(fontSize: 9, color: Color(0xFF166534), fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                onTap: () {
+                                  setState(() => _selectedStudentId = stu.id);
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const VerticalDivider(width: 1),
+            const VerticalDivider(width: 1),
+          ],
 
           // Main Certificate Canvas & Selector Bar
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+              padding: EdgeInsets.symmetric(horizontal: isMobile ? 10 : 24, vertical: isMobile ? 12 : 20),
               child: Column(
                 children: [
+                  if (isMobile)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: DropdownButtonFormField<String>(
+                          value: currentStudent.id,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            labelText: 'विद्यार्थी निवडा (${filteredStudents.length})',
+                            isDense: true,
+                            border: const OutlineInputBorder(),
+                          ),
+                          items: (filteredStudents.isNotEmpty ? filteredStudents : allStudents)
+                              .map(
+                                (stu) => DropdownMenuItem(
+                                  value: stu.id,
+                                  child: Text(
+                                    '${stu.studentNameMr} (GR: ${stu.grNo}, इ.${stu.standard})',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) setState(() => _selectedStudentId = val);
+                          },
+                        ),
+                      ),
+                    ),
+
                   // Status Banner if Student has left school (L.C. Issued)
                   if (state.isStudentLeftSchool(currentStudent))
                     Container(
-                      width: 850,
+                      constraints: const BoxConstraints(maxWidth: 850),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                       margin: const EdgeInsets.only(bottom: 14),
                       decoration: BoxDecoration(
@@ -554,7 +659,7 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'शाळा सोडल्याचा दाखला अधिकृतपणे वितरित करण्यात आला आहे (L.C. क्र. ${lc.lcNo}). या विद्यार्थ्याचा मोबाइल ॲप ॲक्सेस बंद करण्यात आला आहे. सर्व ऐतिहासिक निकाल, गुण व जनरल रजिस्टर नं. १ मधील माहिती विंडोज सॉफ्टवेअरमध्ये कायमस्वरूपी सुरक्षित आहे.',
+                              'शाळा सोडल्याचा दाखला अधिकृतपणे वितरित करण्यात आला आहे (L.C. क्र. ${lc.lcNo}). या विद्यार्थ्याचा मोबाइल ॲप ॲक्सेस बंद करण्यात आला आहे.',
                               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF991B1B), height: 1.4),
                             ),
                           ),
@@ -562,11 +667,12 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
                       ),
                     ),
 
-                  // Top Copy Type Selector Bar (matching PHP .selector-bar)
+                  // Top Copy Type Selector Bar
                   Container(
-                    width: 850,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    margin: const EdgeInsets.only(bottom: 20),
+                    constraints: const BoxConstraints(maxWidth: 850),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    margin: const EdgeInsets.only(bottom: 16),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(8),
@@ -574,36 +680,36 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
                         BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 8, offset: const Offset(0, 2)),
                       ],
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
                         const Text(
                           'प्रत निवडा: ',
                           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                         ),
-                        const SizedBox(width: 10),
                         ElevatedButton(
                           onPressed: () {
                             state.updateLcCopyType(lc, 'Original');
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: lc.copyType == 'Original' ? const Color(0xFF28A745) : Colors.grey.shade400,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                           ),
                           child: const Text('मूळ प्रत (Original)', style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
-                        const SizedBox(width: 10),
                         ElevatedButton(
                           onPressed: () {
                             state.updateLcCopyType(lc, 'Duplicate');
                           },
                           style: ElevatedButton.styleFrom(
                             backgroundColor: lc.copyType == 'Duplicate' ? const Color(0xFFFD7E14) : Colors.grey.shade400,
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                           ),
                           child: const Text('द्वितीय प्रत (Duplicate)', style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
-                        const SizedBox(width: 10),
                         ElevatedButton.icon(
                           onPressed: () => _confirmFreshOriginal(context, state, lc),
                           icon: const Icon(Icons.refresh, size: 16),
@@ -617,8 +723,10 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
                     ),
                   ),
 
-                  // The Certificate Container (Exact design of dakhla-print.php)
-                  Container(
+                  // The Certificate Container (horizontally scrollable on narrow screens)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Container(
                     width: 850,
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
@@ -1051,7 +1159,8 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 40),
+                ),
+                const SizedBox(height: 40),
                 ],
               ),
             ),
@@ -1666,6 +1775,11 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
 </html>
 ''';
 
+    if (!Platform.isWindows) {
+      await _printPdf(context, state, lc);
+      return;
+    }
+
     try {
       final tempDir = Directory.systemTemp;
       final file = File('${tempDir.path}\\dakhla_print_${lc.generalRegNo}.html');
@@ -1687,21 +1801,10 @@ class _LeavingCertificateScreenState extends State<LeavingCertificateScreen> {
   // Vector PDF Printing with Devanagari font
   Future<void> _printPdf(BuildContext context, AppStateProvider state, LeavingCertificateModel lc) async {
     final school = state.school;
-    final pdf = pw.Document();
-
-    // Load Windows Font
-    pw.Font? ttfRegular;
-    pw.Font? ttfBold;
-    try {
-      final fReg = File(r'C:\Windows\Fonts\Nirmala.ttf');
-      final fBold = File(r'C:\Windows\Fonts\NirmalaB.ttf');
-      if (fReg.existsSync() && fBold.existsSync()) {
-        ttfRegular = pw.Font.ttf(fReg.readAsBytesSync().buffer.asByteData());
-        ttfBold = pw.Font.ttf(fBold.readAsBytesSync().buffer.asByteData());
-      }
-    } catch (e) {
-      debugPrint('Font load error: $e');
-    }
+    final theme = await PdfHelper.buildTheme();
+    final pdf = pw.Document(theme: theme);
+    final pw.Font? ttfRegular = theme.defaultTextStyle.font;
+    final pw.Font? ttfBold = theme.defaultTextStyle.fontBold;
 
     final redColor = PdfColor.fromInt(0xFFD32F2F);
     final copyText = lc.copyType == 'Original' ? 'मूळ प्रत (Original Copy)' : 'द्वितीय प्रत (Duplicate Copy)';

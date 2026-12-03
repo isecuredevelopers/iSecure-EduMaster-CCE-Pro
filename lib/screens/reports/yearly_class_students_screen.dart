@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import '../../core/services/marathi_date_formatter.dart';
+import '../../core/services/pdf_helper.dart';
 import '../../providers/app_state_provider.dart';
 import '../../data/models/student_model.dart';
 import '../../data/models/academic_year_model.dart';
@@ -80,16 +82,20 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
     }
   }
 
-  List<AcademicYearModel> _getFilteredYears(List<AcademicYearModel> allYears) {
+  List<AcademicYearModel> _getFilteredYears(
+    List<AcademicYearModel> allYears,
+    String activeYearName,
+  ) {
     final decade = _decades.firstWhere((d) => d['key'] == _selectedDecadeKey, orElse: () => _decades.first);
     final start = decade['start'] as int?;
     final end = decade['end'] as int?;
     final q = _yearSearchCtrl.text.trim().toLowerCase();
+    final activeStart = int.tryParse(activeYearName.split('-').first) ?? DateTime.now().year;
+    final maxStartYear = math.max(DateTime.now().year, activeStart);
 
     return allYears.where((y) {
       final yStart = int.tryParse(y.yearName.split('-').first) ?? 0;
-      // Do not show future years beyond current academic year 2025-26
-      if (yStart > 2025) return false;
+      if (yStart > maxStartYear) return false;
 
       if (start != null && end != null) {
         if (yStart < start || yStart > end) return false;
@@ -104,10 +110,40 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
-    final years = state.academicYears;
-    final allStudents = state.students;
+    final currentUser = state.currentUser;
+    final isBlocked = (currentUser?.isStudent ?? false) || (currentUser?.isPeon ?? false);
+    final screenW = MediaQuery.of(context).size.width;
+    final isMobile = screenW < 820;
 
-    // Set default year if not chosen
+    if (isBlocked) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFF1F5F9),
+        appBar: AppBar(title: const Text('वर्ष व वर्गनिहाय विद्यार्थी नोंदवही')),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'या विभागासाठी प्रवेश अनुमती नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final years = state.academicYears;
+    final allStudents = state.accessibleStudents;
+    final canAddInYear = state.isAdminOrTestContext || state.availableStandards.isNotEmpty;
+    final canPromote = state.isAdminOrTestContext;
+
     _selectedYearId ??= state.currentYear.id;
     if (!years.any((y) => y.id == _selectedYearId) && years.isNotEmpty) {
       _selectedYearId = state.currentYear.id;
@@ -118,10 +154,8 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
       orElse: () => state.currentYear,
     );
 
-    // Students enrolled in selected academic year
     final yearStudents = allStudents.where((s) => s.academicYearId == _selectedYearId).toList();
 
-    // Filter students by Class, Division, Gender, Search
     final filteredStudents = yearStudents.where((s) {
       final matchesStd = _selectedStdFilter == null || s.standard == _selectedStdFilter;
       final matchesDiv = _selectedDivFilter == 'ALL' || s.division == _selectedDivFilter;
@@ -130,8 +164,8 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
       final matchesSearch = q.isEmpty ||
           s.studentNameMr.toLowerCase().contains(q) ||
           s.studentNameEn.toLowerCase().contains(q) ||
-          s.grNo.contains(q) ||
-          s.aadhaarNo.contains(q) ||
+          s.grNo.toLowerCase().contains(q) ||
+          s.aadhaarNo.toLowerCase().contains(q) ||
           s.getRollNo(state.selectedSemester).toString().contains(q);
       return matchesStd && matchesDiv && matchesGender && matchesSearch;
     }).toList()
@@ -151,137 +185,167 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
           children: [
             const Text(
               'वर्ष व वर्गनिहाय विद्यार्थी नोंदवही (Yearly Student Directory)',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
             ),
             Text(
               '${state.school.schoolName} • शैक्षणिक वर्ष सन ${currentYear.yearName}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
             ),
           ],
         ),
-        actions: [
-          // 1. Add Student Button
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => StudentFormScreen(initialAcademicYearId: currentYear.id),
+        actions: screenW < 1050
+            ? [
+                if (canAddInYear)
+                  IconButton(
+                    icon: const Icon(Icons.person_add_alt_1, color: Color(0xFF0D6EFD)),
+                    tooltip: 'नवीन विद्यार्थी नोंदवा',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => StudentFormScreen(initialAcademicYearId: currentYear.id),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-              icon: const Icon(Icons.person_add_alt_1, size: 16),
-              label: const Text('नवीन विद्यार्थी नोंदवा', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0D6EFD),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-          ),
-          // 2. Promotion / Rollover Button
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: OutlinedButton.icon(
-              onPressed: () => _showPromotionDialog(context, state, currentYear),
-              icon: const Icon(Icons.upgrade_outlined, size: 16, color: Color(0xFF4F46E5)),
-              label: const Text('वर्गोन्नती / विद्यार्थी आणा', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF4F46E5))),
-              style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFFEEF2FF),
-                side: const BorderSide(color: Color(0xFFC7D2FE)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-          ),
-          // 3. Excel Export Button
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ElevatedButton.icon(
-              onPressed: () => _exportCsv(context, currentYear, filteredStudents),
-              icon: const Icon(Icons.table_chart_outlined, size: 16),
-              label: const Text('Excel / CSV', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF0F766E),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-          ),
-          // 4. Print / PDF Button
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: PopupMenuButton<String>(
-              onSelected: (val) {
-                if (val == 'pdf') {
-                  _printPdf(context, state, currentYear, filteredStudents);
-                } else if (val == 'html') {
-                  _openBrowserPrint(context, state, currentYear, filteredStudents);
-                }
-              },
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              itemBuilder: (ctx) => [
-                const PopupMenuItem(
-                  value: 'html',
-                  child: Row(
-                    children: [
-                      Icon(Icons.language, size: 18, color: Color(0xFF0D6EFD)),
-                      SizedBox(width: 8),
-                      Text('ब्राउझर A4 प्रिंट (HTML Print)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                    ],
+                PopupMenuButton<String>(
+                  onSelected: (val) {
+                    if (val == 'promote' && canPromote) {
+                      _showPromotionDialog(context, state, currentYear);
+                    } else if (val == 'csv') {
+                      _exportCsv(context, currentYear, filteredStudents);
+                    } else if (val == 'html') {
+                      _openBrowserPrint(context, state, currentYear, filteredStudents);
+                    } else if (val == 'pdf') {
+                      _printPdf(context, state, currentYear, filteredStudents);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    if (canPromote)
+                      const PopupMenuItem(value: 'promote', child: Text('वर्गोन्नती / विद्यार्थी आणा')),
+                    const PopupMenuItem(value: 'csv', child: Text('Excel / CSV')),
+                    const PopupMenuItem(value: 'html', child: Text('ब्राउझर A4 प्रिंट (HTML Print)')),
+                    const PopupMenuItem(value: 'pdf', child: Text('PDF जतन करा / प्रिंट करा')),
+                  ],
+                ),
+              ]
+            : [
+                if (canAddInYear)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => StudentFormScreen(initialAcademicYearId: currentYear.id),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.person_add_alt_1, size: 16),
+                      label: const Text('नवीन विद्यार्थी नोंदवा', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0D6EFD),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ),
+                if (canPromote)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showPromotionDialog(context, state, currentYear),
+                      icon: const Icon(Icons.upgrade_outlined, size: 16, color: Color(0xFF4F46E5)),
+                      label: const Text('वर्गोन्नती / विद्यार्थी आणा', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF4F46E5))),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: const Color(0xFFEEF2FF),
+                        side: const BorderSide(color: Color(0xFFC7D2FE)),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ElevatedButton.icon(
+                    onPressed: () => _exportCsv(context, currentYear, filteredStudents),
+                    icon: const Icon(Icons.table_chart_outlined, size: 16),
+                    label: const Text('Excel / CSV', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F766E),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
                   ),
                 ),
-                const PopupMenuItem(
-                  value: 'pdf',
-                  child: Row(
-                    children: [
-                      Icon(Icons.picture_as_pdf, size: 18, color: Color(0xFFDC2626)),
-                      SizedBox(width: 8),
-                      Text('PDF जतन करा / प्रिंट करा', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: PopupMenuButton<String>(
+                    onSelected: (val) {
+                      if (val == 'pdf') {
+                        _printPdf(context, state, currentYear, filteredStudents);
+                      } else if (val == 'html') {
+                        _openBrowserPrint(context, state, currentYear, filteredStudents);
+                      }
+                    },
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    itemBuilder: (ctx) => [
+                      const PopupMenuItem(
+                        value: 'html',
+                        child: Row(
+                          children: [
+                            Icon(Icons.language, size: 18, color: Color(0xFF0D6EFD)),
+                            SizedBox(width: 8),
+                            Text('ब्राउझर A4 प्रिंट (HTML Print)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'pdf',
+                        child: Row(
+                          children: [
+                            Icon(Icons.picture_as_pdf, size: 18, color: Color(0xFFDC2626)),
+                            SizedBox(width: 8),
+                            Text('PDF जतन करा / प्रिंट करा', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
                     ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.print, size: 16, color: Colors.white),
+                          SizedBox(width: 6),
+                          Text('प्रिंट यादी ▼', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.print, size: 16, color: Colors.white),
-                    SizedBox(width: 6),
-                    Text('प्रिंट यादी ▼', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(18),
+        padding: EdgeInsets.all(isMobile ? 12 : 18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Sleek Academic Year Picker Card
-            _buildYearSelectorCard(years, allStudents, state.currentYear.id),
+            _buildYearSelectorCard(years, allStudents, state.currentYear),
             const SizedBox(height: 14),
-
-            // 2. Key Metrics & Class Strength Summary
             _buildClassStatsSummaryCard(yearStudents, state.availableStandards, currentYear),
             const SizedBox(height: 14),
-
-            // 3. Search and Filters Toolbar
             _buildFiltersToolbar(state, filteredStudents.length, yearStudents.length),
             const SizedBox(height: 14),
-
-            // 4. Detailed Students Table Card
             _buildStudentsTableCard(context, state, currentYear, filteredStudents, yearStudents),
           ],
         ),
@@ -289,13 +353,13 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
     );
   }
 
-  // 1. Sleek Academic Year Selection Card
   Widget _buildYearSelectorCard(
     List<AcademicYearModel> allYears,
     List<StudentModel> allStudents,
-    String activeYearId,
+    AcademicYearModel activeYear,
   ) {
-    final displayedYears = _getFilteredYears(allYears);
+    final activeYearId = activeYear.id;
+    final displayedYears = _getFilteredYears(allYears, activeYear.yearName);
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -382,7 +446,11 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                     value: allYears.any((y) => y.id == _selectedYearId) ? _selectedYearId : allYears.first.id,
                     dropdownColor: Colors.white,
                     icon: const Icon(Icons.arrow_drop_down, color: Color(0xFF0D6EFD)),
-                    items: allYears.where((y) => (int.tryParse(y.yearName.split('-').first) ?? 0) <= 2025).map((y) {
+                    items: allYears.where((y) {
+                      final start = int.tryParse(y.yearName.split('-').first) ?? 0;
+                      final maxStart = DateTime.now().year > 2025 ? DateTime.now().year : 2025;
+                      return y.id == activeYearId || y.id == _selectedYearId || start <= maxStart;
+                    }).map((y) {
                       final count = allStudents.where((s) => s.academicYearId == y.id).length;
                       final isActive = y.id == activeYearId;
                       final isSel = y.id == _selectedYearId;
@@ -463,7 +531,7 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                     onTap: () {
                       setState(() {
                         _selectedDecadeKey = d['key'];
-                        final inDecade = _getFilteredYears(allYears);
+                        final inDecade = _getFilteredYears(allYears, activeYear.yearName);
                         if (inDecade.isNotEmpty && !inDecade.any((y) => y.id == _selectedYearId)) {
                           _selectedYearId = inDecade.first.id;
                         }
@@ -602,11 +670,12 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Row 1: 4 Mini Metric Cards
-          Row(
-            children: [
-              Expanded(
-                child: _buildMetricTile(
+          // Row 1: Responsive 4 Mini Metric Cards
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < 720;
+              final tiles = [
+                _buildMetricTile(
                   label: 'एकूण पटसंख्या (Total)',
                   value: '$totalCount',
                   sub: 'सन ${currentYear.yearName}',
@@ -614,10 +683,7 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                   iconColor: const Color(0xFF0D6EFD),
                   bgColor: const Color(0xFFEFF6FF),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildMetricTile(
+                _buildMetricTile(
                   label: 'मुले (Boys)',
                   value: '$boysCount',
                   sub: totalCount > 0 ? '${((boysCount / totalCount) * 100).toStringAsFixed(1)}%' : '0%',
@@ -625,10 +691,7 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                   iconColor: const Color(0xFF0284C7),
                   bgColor: const Color(0xFFE0F2FE),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildMetricTile(
+                _buildMetricTile(
                   label: 'मुली (Girls)',
                   value: '$girlsCount',
                   sub: totalCount > 0 ? '${((girlsCount / totalCount) * 100).toStringAsFixed(1)}%' : '0%',
@@ -636,19 +699,32 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                   iconColor: const Color(0xFFDB2777),
                   bgColor: const Color(0xFFFCE7F3),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _buildMetricTile(
+                _buildMetricTile(
                   label: 'सक्रिय वर्ग (Classes)',
                   value: '${availableStandards.where((std) => yearStudents.any((s) => s.standard == std)).length} / ${availableStandards.length}',
-                  sub: 'इ. १ ली ते ८ वी',
+                  sub: availableStandards.isEmpty ? '-' : 'इ. ${availableStandards.first} ते ${availableStandards.last} वी',
                   icon: Icons.school_rounded,
                   iconColor: const Color(0xFF059669),
                   bgColor: const Color(0xFFECFDF5),
                 ),
-              ),
-            ],
+              ];
+              if (narrow) {
+                final cardW = ((constraints.maxWidth - 10) / 2).clamp(130.0, 340.0);
+                return Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: tiles.map((t) => SizedBox(width: cardW, child: t)).toList(),
+                );
+              }
+              return Row(
+                children: [
+                  for (int i = 0; i < tiles.length; i++) ...[
+                    Expanded(child: tiles[i]),
+                    if (i < tiles.length - 1) const SizedBox(width: 10),
+                  ],
+                ],
+              );
+            },
           ),
           const SizedBox(height: 12),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
@@ -1067,25 +1143,27 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                                     );
                                   },
                                 ),
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF0D6EFD)),
-                                  tooltip: 'संपादित करा (Edit)',
-                                  onPressed: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(builder: (_) => StudentFormScreen(studentToEdit: stu)),
-                                    );
-                                  },
-                                ),
+                                if (state.canEditStudentRecord(stu.standard, stu.division))
+                                  IconButton(
+                                    icon: const Icon(Icons.edit_outlined, size: 18, color: Color(0xFF0D6EFD)),
+                                    tooltip: 'संपादित करा (Edit)',
+                                    onPressed: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute(builder: (_) => StudentFormScreen(studentToEdit: stu)),
+                                      );
+                                    },
+                                  ),
                                 IconButton(
                                   icon: const Icon(Icons.visibility_outlined, size: 18, color: Color(0xFF0F766E)),
                                   tooltip: 'माहिती पहा (View)',
                                   onPressed: () => _viewStudentDetails(context, stu, currentYear),
                                 ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
-                                  tooltip: 'हटवा (Delete)',
-                                  onPressed: () => _confirmDelete(context, state, stu),
-                                ),
+                                if (state.canEditStudentRecord(stu.standard, stu.division))
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
+                                    tooltip: 'हटवा (Delete)',
+                                    onPressed: () => _confirmDelete(context, state, stu),
+                                  ),
                               ],
                             ),
                           ),
@@ -1232,19 +1310,29 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final sourceStudents = state.students.where((s) => s.academicYearId == sourceYearId).toList();
+          final sourceStudents = state.accessibleStudents
+              .where((s) => s.academicYearId == sourceYearId && !s.isLeftSchool && !s.isPromoted)
+              .toList();
+          final maxW = (MediaQuery.of(ctx).size.width - 32).clamp(280.0, 500.0);
 
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             title: Row(
               children: [
                 const Icon(Icons.upgrade, color: Color(0xFF4F46E5)),
                 const SizedBox(width: 8),
-                Text('विद्यार्थी वर्गोन्नती (सन ${targetYear.yearName} मध्ये)', style: const TextStyle(fontSize: 16)),
+                Expanded(
+                  child: Text(
+                    'विद्यार्थी वर्गोन्नती (सन ${targetYear.yearName} मध्ये)',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                ),
               ],
             ),
             content: SizedBox(
-              width: 500,
+              width: maxW,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1267,7 +1355,9 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                         isExpanded: true,
                         value: sourceYearId,
                         items: availableSourceYears.map((y) {
-                          final count = state.students.where((s) => s.academicYearId == y.id).length;
+                          final count = state.accessibleStudents
+                              .where((s) => s.academicYearId == y.id && !s.isLeftSchool && !s.isPromoted)
+                              .length;
                           return DropdownMenuItem(
                             value: y.id,
                             child: Text('सन ${y.yearName} ($count विद्यार्थी उपलब्ध)'),
@@ -1319,6 +1409,7 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
                             fromStd: std,
                             toStd: std + 1,
                             nextYearId: targetYear.id,
+                            sourceYearId: sourceYearId,
                           );
                           totalPromoted += pCount;
                         }
@@ -1478,9 +1569,13 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
 
     try {
       final tempDir = Directory.systemTemp;
-      final file = File('${tempDir.path}\\Student_List_${year.yearName}.csv');
+      final file = File(
+        '${tempDir.path}${Platform.pathSeparator}Student_List_${year.yearName}.csv',
+      );
       await file.writeAsString(csv.toString(), encoding: utf8);
-      await Process.run('cmd', ['/c', 'start', '', file.path]);
+      if (Platform.isWindows) {
+        await Process.run('cmd', ['/c', 'start', '', file.path]);
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -1668,6 +1763,11 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
 </html>
 ''';
 
+    if (!Platform.isWindows) {
+      await _printPdf(context, state, year, students);
+      return;
+    }
+
     try {
       final tempDir = Directory.systemTemp;
       final file = File('${tempDir.path}/Student_Directory_${year.yearName}.html');
@@ -1690,20 +1790,10 @@ class _YearlyClassStudentsScreenState extends State<YearlyClassStudentsScreen> {
     List<StudentModel> students,
   ) async {
     final school = state.school;
-    final pdf = pw.Document();
-
-    pw.Font? ttfRegular;
-    pw.Font? ttfBold;
-    try {
-      final fReg = File(r'C:\Windows\Fonts\Nirmala.ttf');
-      final fBold = File(r'C:\Windows\Fonts\NirmalaB.ttf');
-      if (fReg.existsSync() && fBold.existsSync()) {
-        ttfRegular = pw.Font.ttf(fReg.readAsBytesSync().buffer.asByteData());
-        ttfBold = pw.Font.ttf(fBold.readAsBytesSync().buffer.asByteData());
-      }
-    } catch (e) {
-      debugPrint('Font load error: $e');
-    }
+    final theme = await PdfHelper.buildTheme();
+    final pdf = pw.Document(theme: theme);
+    final pw.Font? ttfRegular = theme.defaultTextStyle.font;
+    final pw.Font? ttfBold = theme.defaultTextStyle.fontBold;
 
     pdf.addPage(
       pw.MultiPage(

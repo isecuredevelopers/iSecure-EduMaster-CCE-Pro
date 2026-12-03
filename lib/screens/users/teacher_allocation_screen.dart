@@ -18,6 +18,28 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
     final currentUser = state.currentUser;
+    if (currentUser != null && !currentUser.isAdmin) {
+      return const Scaffold(
+        backgroundColor: Color(0xFFF1F5F9),
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 48, color: Color(0xFFDC2626)),
+                SizedBox(height: 12),
+                Text(
+                  'हा विभाग केवळ मुख्याध्यापक / प्रशासक (Admin) यांच्यासाठी राखीव आहे.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final allUsers = state.users;
 
     final filteredUsers = allUsers.where((u) {
@@ -39,17 +61,21 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
           children: [
             Text(
               'शिक्षक नोंदणी व वर्ग वाटप (Teacher & Class Allocation)',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
             ),
             Text(
               'वर्गशिक्षकांना एकापेक्षा जास्त इयत्ता व तुकड्यांचे वाटप करा',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
             ),
           ],
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 16),
+            padding: const EdgeInsets.only(right: 12),
             child: ElevatedButton.icon(
               onPressed: () => _openTeacherDialog(context, state, null),
               icon: const Icon(Icons.person_add_alt_1, size: 16),
@@ -57,7 +83,7 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0D6EFD),
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
@@ -438,10 +464,10 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
     final admins = allUsers.where((u) => u.isAdmin).toList();
     final totalAllocated = teachers.fold<int>(0, (sum, u) => sum + u.allocatedClasses.length);
 
-    return Row(
-      children: [
-        Expanded(
-          child: _buildMetricTile(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cards = [
+          _buildMetricTile(
             label: 'एकूण शिक्षक संख्या',
             value: '${teachers.length}',
             sub: 'नोंदणीकृत वर्गशिक्षक',
@@ -449,10 +475,7 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
             iconColor: const Color(0xFF0D6EFD),
             bgColor: const Color(0xFFEFF6FF),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildMetricTile(
+          _buildMetricTile(
             label: 'वर्ग वाटप संख्या',
             value: '$totalAllocated',
             sub: 'विविध वर्ग व तुकड्या',
@@ -460,10 +483,7 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
             iconColor: const Color(0xFF16A34A),
             bgColor: const Color(0xFFF0FDF4),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildMetricTile(
+          _buildMetricTile(
             label: 'मुख्याध्यापक (प्रशासक)',
             value: '${admins.length}',
             sub: 'पूर्ण अधिकार असलेले युझर',
@@ -471,8 +491,27 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
             iconColor: const Color(0xFF9333EA),
             bgColor: const Color(0xFFFAF5FF),
           ),
-        ),
-      ],
+        ];
+        if (constraints.maxWidth < 680) {
+          return Column(
+            children: [
+              for (int i = 0; i < cards.length; i++) ...[
+                cards[i],
+                if (i < cards.length - 1) const SizedBox(height: 10),
+              ],
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: cards[0]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[1]),
+            const SizedBox(width: 12),
+            Expanded(child: cards[2]),
+          ],
+        );
+      },
     );
   }
 
@@ -528,21 +567,29 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
 
   // Teacher Creation & Multi-Class Allocation Dialog
   void _openTeacherDialog(BuildContext context, AppStateProvider state, UserModel? userToEdit) {
-    if (userToEdit != null && userToEdit.isMasterProtected) {
+    if (userToEdit != null &&
+        (userToEdit.isMasterProtected ||
+            (userToEdit.isSuperAdmin && !state.isSuperAdminOrTestContext))) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('iSecure Master (सुपर ॲडमीन) खाते पूर्णतः सुरक्षित आहे. हे खाते संपादित किंवा डिलीट करता येत नाही.'),
+          content: Text('हे सुपर ॲडमीन खाते संरक्षित आहे. हे खाते संपादित करता येत नाही.'),
           backgroundColor: Color(0xFFDC2626),
         ),
       );
       return;
     }
     final isEditing = userToEdit != null;
+    final canAssignSuperadmin = state.isSuperAdminOrTestContext;
     final nameCtrl = TextEditingController(text: userToEdit?.name ?? '');
     final usernameCtrl = TextEditingController(text: userToEdit?.username ?? '');
-    final passwordCtrl = TextEditingController(text: userToEdit?.password ?? '123');
+    // Do not pre-fill salted SHA-256 hash into editable password field
+    final passwordCtrl = TextEditingController(text: isEditing ? '' : '123');
     final mobileCtrl = TextEditingController(text: userToEdit?.mobile ?? '');
     String role = userToEdit?.role ?? 'teacher';
+    final allowedRoles = canAssignSuperadmin
+        ? const ['teacher', 'headmaster', 'peon', 'admin', 'superadmin']
+        : const ['teacher', 'headmaster', 'peon', 'admin'];
+    if (!allowedRoles.contains(role)) role = 'teacher';
 
     // Temporary allocation state: standard -> list of divisions
     final selectedAllocations = <int, Set<String>>{};
@@ -604,7 +651,7 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
                           ),
                         );
                         final roleField = DropdownButtonFormField<String>(
-                          value: ['teacher', 'headmaster', 'peon', 'admin', 'superadmin'].contains(role) ? role : 'teacher',
+                          value: role,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             labelText: 'पद / भूमिका (Role)',
@@ -612,21 +659,13 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
                             contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 12),
                             border: OutlineInputBorder(),
                           ),
-                          selectedItemBuilder: (BuildContext context) {
-                            return const [
-                              Align(alignment: Alignment.centerLeft, child: Text('वर्गशिक्षक (Teacher)', overflow: TextOverflow.ellipsis, maxLines: 1)),
-                              Align(alignment: Alignment.centerLeft, child: Text('मुख्याध्यापक (Headmaster)', overflow: TextOverflow.ellipsis, maxLines: 1)),
-                              Align(alignment: Alignment.centerLeft, child: Text('शिपाई (Shipai)', overflow: TextOverflow.ellipsis, maxLines: 1)),
-                              Align(alignment: Alignment.centerLeft, child: Text('Admin (प्रशासक)', overflow: TextOverflow.ellipsis, maxLines: 1)),
-                              Align(alignment: Alignment.centerLeft, child: Text('Superadmin (सुपर ॲडमीन)', overflow: TextOverflow.ellipsis, maxLines: 1)),
-                            ];
-                          },
-                          items: const [
-                            DropdownMenuItem(value: 'teacher', child: Text('वर्गशिक्षक (Vargshikshak)', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'headmaster', child: Text('मुख्याध्यापक (Mukhyadhyapak)', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'peon', child: Text('शिपाई (Shipai)', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'admin', child: Text('Admin (प्रशासक)', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'superadmin', child: Text('Superadmin (सुपर ॲडमीन)', overflow: TextOverflow.ellipsis)),
+                          items: [
+                            const DropdownMenuItem(value: 'teacher', child: Text('वर्गशिक्षक (Vargshikshak)', overflow: TextOverflow.ellipsis)),
+                            const DropdownMenuItem(value: 'headmaster', child: Text('मुख्याध्यापक (Mukhyadhyapak)', overflow: TextOverflow.ellipsis)),
+                            const DropdownMenuItem(value: 'peon', child: Text('शिपाई (Shipai)', overflow: TextOverflow.ellipsis)),
+                            const DropdownMenuItem(value: 'admin', child: Text('Admin (प्रशासक)', overflow: TextOverflow.ellipsis)),
+                            if (canAssignSuperadmin)
+                              const DropdownMenuItem(value: 'superadmin', child: Text('Superadmin (सुपर ॲडमीन)', overflow: TextOverflow.ellipsis)),
                           ],
                           onChanged: (val) {
                             if (val != null) setDialogState(() => role = val);
@@ -666,10 +705,12 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
                         );
                         final passwordField = TextField(
                           controller: passwordCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'लॉगिन पासवर्ड',
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            labelText: isEditing ? 'नवीन पासवर्ड (ऐच्छिक)' : 'लॉगिन पासवर्ड',
+                            hintText: isEditing ? 'बदल नसल्यास रिकामे ठेवा' : null,
                             isDense: true,
-                            border: OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
                           ),
                         );
                         final mobileField = TextField(
@@ -915,9 +956,21 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
                   final password = passwordCtrl.text.trim();
                   final mobile = mobileCtrl.text.trim();
 
-                  if (name.isEmpty || username.isEmpty || password.isEmpty) {
+                  if (name.isEmpty || username.isEmpty || (!isEditing && password.isEmpty)) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('नाव, युझरनेम व पासवर्ड आवश्यक आहेत!'), backgroundColor: Colors.red),
+                    );
+                    return;
+                  }
+
+                  final duplicateUsername = state.users.any(
+                    (u) =>
+                        u.id != userToEdit?.id &&
+                        u.username.trim().toLowerCase() == username.toLowerCase(),
+                  );
+                  if (duplicateUsername) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('हे युझरनेम आधीच अस्तित्वात आहे! कृपया वेगळे युझरनेम निवडा.'), backgroundColor: Colors.red),
                     );
                     return;
                   }
@@ -943,9 +996,10 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
                     id: userToEdit?.id ?? 'usr_${DateTime.now().millisecondsSinceEpoch}',
                     name: name,
                     username: username,
-                    password: password,
+                    password: password.isNotEmpty ? password : (userToEdit?.password ?? '123'),
                     role: role,
                     mobile: mobile,
+                    email: userToEdit?.email ?? '',
                     allocatedClasses: allocations,
                     isActive: true,
                   );
@@ -972,7 +1026,12 @@ class _TeacherAllocationScreenState extends State<TeacherAllocationScreen> {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      usernameCtrl.dispose();
+      passwordCtrl.dispose();
+      mobileCtrl.dispose();
+    });
   }
 
   void _confirmDeleteUser(BuildContext context, AppStateProvider state, UserModel user) {

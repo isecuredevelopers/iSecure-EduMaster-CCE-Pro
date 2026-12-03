@@ -1,47 +1,116 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/localization/app_translations.dart';
+import '../../data/models/attendance_model.dart';
+import '../../data/models/student_model.dart';
 import '../../providers/app_state_provider.dart';
 
 class AttendanceScreen extends StatelessWidget {
   const AttendanceScreen({super.key});
 
+  String _tr(String lang, String mr, String en, String hi) {
+    if (lang == AppTranslations.english) return en;
+    if (lang == AppTranslations.hindi) return hi;
+    return mr;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
-    final students = state.filteredStudents;
+    final lang = state.currentLanguage;
+    final currentUser = state.currentUser;
+    final isStudent = currentUser?.isStudent ?? false;
+    final isPeon = currentUser?.isPeon ?? false;
+    final isMobile = MediaQuery.of(context).size.width < 700;
+
+    if (isPeon) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: Text(
+            context.tr('nav_attendance'),
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                const SizedBox(height: 12),
+                Text(
+                  _tr(
+                    lang,
+                    'या विभागासाठी प्रवेश अनुमती नाही.',
+                    'Access to attendance entry is restricted for this role.',
+                    'इस भूमिका के लिए उपस्थिति अनुभाग प्रतिबंधित है।',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final List<StudentModel> students = isStudent
+        ? (state.currentStudent != null ? [state.currentStudent!] : <StudentModel>[])
+        : state.filteredStudents;
+
+    final int headerStd = isStudent && students.isNotEmpty
+        ? students.first.standard
+        : state.selectedStd;
+    final String headerDiv = isStudent && students.isNotEmpty
+        ? students.first.division
+        : state.selectedDiv;
+    final bool canEdit = !isStudent && state.canEditStudentRecord(state.selectedStd, state.selectedDiv);
     final wd = state.workingDays;
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(
-          'माहेवार विद्यार्थी उपस्थिती: इ. ${state.selectedStd} तुकडी ${state.selectedDiv} (${state.currentYear.yearName})',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          context.trParams('attendance_header', {
+            'std': '$headerStd',
+            'div': headerDiv,
+            'year': state.currentYear.yearName,
+          }),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: ElevatedButton.icon(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('विद्यार्थी हजेरी यशस्वीरित्या सेव्ह केली!'),
-                    backgroundColor: AppColors.gradeA1,
-                  ),
-                );
-              },
-              icon: const Icon(Icons.save, size: 18),
-              label: const Text('हजेरी जतन करा (Save Attendance)'),
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
-            ),
-          )
+          if (canEdit)
+            Padding(
+              padding: EdgeInsets.only(right: isMobile ? 10 : 20),
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(context.trRead('attendance_saved_toast')),
+                      backgroundColor: AppColors.gradeA1,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.save, size: 18),
+                label: Text(
+                  isMobile ? context.tr('save_btn') : context.tr('save_attendance_btn'),
+                ),
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+              ),
+            )
         ],
       ),
       body: students.isEmpty
-          ? const Center(child: Text('या वर्गात विद्यार्थी नाहीत.'))
+          ? Center(child: Text(context.tr('no_students_short')))
           : Padding(
-              padding: const EdgeInsets.all(24),
+              padding: EdgeInsets.all(isMobile ? 12 : 24),
               child: Card(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
@@ -50,34 +119,45 @@ class AttendanceScreen extends StatelessWidget {
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: DataTable(
-                        headingRowColor: MaterialStateProperty.all(const Color(0xFFF1F5F9)),
+                        headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
                         columnSpacing: 12,
-                        dataRowHeight: 48,
-                        columns: const [
-                          DataColumn(label: Text('हजेरी क्र.', style: TextStyle(fontWeight: FontWeight.bold))),
-                          DataColumn(label: Text('विद्यार्थ्याचे नाव', style: TextStyle(fontWeight: FontWeight.bold))),
-                          // Semester 1 Months
-                          DataColumn(label: Text('जून\n(12)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('जुलै\n(24)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('ऑगस्ट\n(23)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('सप्टें.\n(22)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('ऑक्टो.\n(18)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('सत्र १ एकूण\n(99)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.teal, fontSize: 11))),
-                          // Semester 2 Months
-                          DataColumn(label: Text('नोव्हें.\n(19)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('डिसें.\n(24)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('जाने.\n(24)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('फेब्रु.\n(22)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('मार्च\n(24)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('एप्रिल\n(20)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('सत्र २ एकूण\n(133)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 11))),
-                          DataColumn(label: Text('वार्षिक एकूण\n(232)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
-                          DataColumn(label: Text('हजेरी %\n(%)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                        dataRowMinHeight: 48,
+                        dataRowMaxHeight: 56,
+                        columns: [
+                          DataColumn(label: Text(context.tr('col_roll_no'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text(context.tr('col_student_short_name'), style: const TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('${context.tr('m_jun')}\n(${wd.jun})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_jul')}\n(${wd.jul})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_aug')}\n(${wd.aug})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_sep')}\n(${wd.sep})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_oct')}\n(${wd.oct})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text(context.tr('att_sem1_total'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.teal, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_nov')}\n(${wd.nov})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_dec')}\n(${wd.dec})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_jan')}\n(${wd.jan})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_feb')}\n(${wd.feb})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_mar')}\n(${wd.mar})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text('${context.tr('m_apr')}\n(${wd.apr})', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text(context.tr('att_sem2_total'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 11))),
+                          DataColumn(label: Text(context.tr('att_yearly_total'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
+                          DataColumn(label: Text(context.tr('att_pct_col'), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11))),
                         ],
                         rows: students.map((stu) {
-                          final att = state.getOrCreateAttendance(stu.id);
+                          final att = state.findAttendance(stu.id) ??
+                              AttendanceModel(
+                                id: 'att_${stu.id}',
+                                schoolId: state.school.id,
+                                academicYearId: state.currentYear.id,
+                                studentId: stu.id,
+                                standard: stu.standard,
+                                division: stu.division,
+                              );
                           final rollNo = stu.getRollNo(state.selectedSemester);
                           final pct = wd.grandTotal > 0 ? (att.grandTotal / wd.grandTotal) * 100 : 0.0;
+                          final rowCanEdit = canEdit && state.canEditStudentRecord(stu.standard, stu.division);
+                          final displayName = lang == AppTranslations.english && stu.studentNameEn.trim().isNotEmpty
+                              ? stu.studentNameEn
+                              : stu.studentNameMr;
 
                           return DataRow(
                             cells: [
@@ -85,20 +165,14 @@ class AttendanceScreen extends StatelessWidget {
                               DataCell(
                                 SizedBox(
                                   width: 160,
-                                  child: Text(stu.studentNameMr, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  child: Text(displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
                                 ),
                               ),
-                              // Jun
-                              DataCell(_buildDayCell(att.jun, 12, (v) { att.jun = v; state.updateAttendance(att); })),
-                              // Jul
-                              DataCell(_buildDayCell(att.jul, 24, (v) { att.jul = v; state.updateAttendance(att); })),
-                              // Aug
-                              DataCell(_buildDayCell(att.aug, 23, (v) { att.aug = v; state.updateAttendance(att); })),
-                              // Sep
-                              DataCell(_buildDayCell(att.sep, 22, (v) { att.sep = v; state.updateAttendance(att); })),
-                              // Oct
-                              DataCell(_buildDayCell(att.oct, 18, (v) { att.oct = v; state.updateAttendance(att); })),
-                              // Sem 1 Total
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_jun', att.jun, wd.jun, rowCanEdit, (v) { att.jun = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_jul', att.jul, wd.jul, rowCanEdit, (v) { att.jul = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_aug', att.aug, wd.aug, rowCanEdit, (v) { att.aug = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_sep', att.sep, wd.sep, rowCanEdit, (v) { att.sep = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_oct', att.oct, wd.oct, rowCanEdit, (v) { att.oct = v; state.updateAttendance(att); })),
                               DataCell(
                                 Center(
                                   child: Container(
@@ -108,19 +182,12 @@ class AttendanceScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              // Nov
-                              DataCell(_buildDayCell(att.nov, 19, (v) { att.nov = v; state.updateAttendance(att); })),
-                              // Dec
-                              DataCell(_buildDayCell(att.dec, 24, (v) { att.dec = v; state.updateAttendance(att); })),
-                              // Jan
-                              DataCell(_buildDayCell(att.jan, 24, (v) { att.jan = v; state.updateAttendance(att); })),
-                              // Feb
-                              DataCell(_buildDayCell(att.feb, 22, (v) { att.feb = v; state.updateAttendance(att); })),
-                              // Mar
-                              DataCell(_buildDayCell(att.mar, 24, (v) { att.mar = v; state.updateAttendance(att); })),
-                              // Apr
-                              DataCell(_buildDayCell(att.apr, 20, (v) { att.apr = v; state.updateAttendance(att); })),
-                              // Sem 2 Total
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_nov', att.nov, wd.nov, rowCanEdit, (v) { att.nov = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_dec', att.dec, wd.dec, rowCanEdit, (v) { att.dec = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_jan', att.jan, wd.jan, rowCanEdit, (v) { att.jan = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_feb', att.feb, wd.feb, rowCanEdit, (v) { att.feb = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_mar', att.mar, wd.mar, rowCanEdit, (v) { att.mar = v; state.updateAttendance(att); })),
+                              DataCell(_buildDayCell('att_${state.currentYear.id}_${stu.id}_apr', att.apr, wd.apr, rowCanEdit, (v) { att.apr = v; state.updateAttendance(att); })),
                               DataCell(
                                 Center(
                                   child: Container(
@@ -130,9 +197,7 @@ class AttendanceScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              // Grand Total
                               DataCell(Center(child: Text('${att.grandTotal}', style: const TextStyle(fontWeight: FontWeight.bold)))),
-                              // Percentage
                               DataCell(
                                 Center(
                                   child: Container(
@@ -164,22 +229,115 @@ class AttendanceScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildDayCell(int value, int max, Function(int) onChanged) {
+  Widget _buildDayCell(
+    String cellKey,
+    int value,
+    int max,
+    bool canEdit,
+    ValueChanged<int> onChanged,
+  ) {
+    if (!canEdit) {
+      return Center(
+        child: Text(
+          '$value',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+      );
+    }
+
+    return _AttendanceDayField(
+      key: ValueKey(cellKey),
+      value: value,
+      max: max,
+      onChanged: onChanged,
+    );
+  }
+}
+
+class _AttendanceDayField extends StatefulWidget {
+  final int value;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  const _AttendanceDayField({
+    super.key,
+    required this.value,
+    required this.max,
+    required this.onChanged,
+  });
+
+  @override
+  State<_AttendanceDayField> createState() => _AttendanceDayFieldState();
+}
+
+class _AttendanceDayFieldState extends State<_AttendanceDayField> {
+  late final TextEditingController _controller;
+  final FocusNode _focusNode = FocusNode();
+  bool _hasError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value > 0 ? '${widget.value}' : '');
+  }
+
+  @override
+  void didUpdateWidget(covariant _AttendanceDayField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focusNode.hasFocus && oldWidget.value != widget.value) {
+      _controller.text = widget.value > 0 ? '${widget.value}' : '';
+      _hasError = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
-      width: 44,
-      height: 32,
-      child: TextFormField(
-        initialValue: value > 0 ? value.toString() : '',
+      width: 46,
+      height: 34,
+      child: TextField(
+        controller: _controller,
+        focusNode: _focusNode,
         textAlign: TextAlign.center,
         keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
         decoration: InputDecoration(
           contentPadding: const EdgeInsets.symmetric(vertical: 4),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: _hasError ? Colors.red : Colors.grey.shade400),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(4),
+            borderSide: BorderSide(color: _hasError ? Colors.red : AppColors.primary, width: 1.5),
+          ),
         ),
         onChanged: (text) {
-          final v = int.tryParse(text) ?? 0;
-          if (v <= max) onChanged(v);
+          final v = text.trim().isEmpty ? 0 : (int.tryParse(text.trim()) ?? -1);
+          if (v >= 0 && v <= widget.max) {
+            if (_hasError) setState(() => _hasError = false);
+            widget.onChanged(v);
+          } else {
+            if (!_hasError) setState(() => _hasError = true);
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text('0 - ${widget.max}'),
+                  duration: const Duration(seconds: 1),
+                  backgroundColor: Colors.orange.shade700,
+                ),
+              );
+          }
         },
       ),
     );

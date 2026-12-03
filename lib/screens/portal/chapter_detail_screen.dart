@@ -8,13 +8,13 @@ import 'exam_player_screen.dart';
 class ChapterDetailScreen extends StatefulWidget {
   final CurriculumSubjectModel subject;
   final CurriculumChapterModel chapter;
-  final StudentModel student;
+  final StudentModel? student;
 
   const ChapterDetailScreen({
     super.key,
     required this.subject,
     required this.chapter,
-    required this.student,
+    this.student,
   });
 
   @override
@@ -47,11 +47,15 @@ class _ChapterDetailScreenState extends State<ChapterDetailScreen> with SingleTi
           children: [
             Text(
               widget.subject.subjectName,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.normal, color: Colors.white70),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.normal, color: Colors.white70),
             ),
             Text(
               widget.chapter.chapterTitle,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold, color: Colors.white),
             ),
           ],
         ),
@@ -84,6 +88,7 @@ class _ChapterDetailScreenState extends State<ChapterDetailScreen> with SingleTi
         ],
         bottom: TabBar(
           controller: _tabController,
+          isScrollable: true,
           indicatorColor: Colors.white,
           indicatorWeight: 3,
           labelColor: Colors.white,
@@ -410,101 +415,105 @@ class _ChapterDetailScreenState extends State<ChapterDetailScreen> with SingleTi
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.grey.shade200),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.04),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: themeColor.withOpacity(0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.lightbulb_outline, size: 48, color: themeColor),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  widget.chapter.chapterTitle,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'इयत्ता ${widget.subject.standard} वी • ${widget.subject.subjectName}',
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-                ),
-                const Divider(height: 28),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildQuizStat(Icons.format_list_numbered, '${quiz.length}', 'एकूण प्रश्न'),
-                    _buildQuizStat(Icons.stars, '${quiz.length} गुण', 'एकूण गुण'),
-                    _buildQuizStat(Icons.timer_outlined, '५ मिनिटे', 'कालावधी'),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: themeColor,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    onPressed: () {
-                      final exam = OnlineExamModel(
-                        id: 'quiz_${widget.subject.subjectCode}_ch${widget.chapter.chapterNumber}',
-                        standard: widget.subject.standard,
-                        subjectCode: widget.subject.subjectCode,
-                        subjectName: widget.subject.subjectName,
-                        title: '${widget.chapter.chapterTitle} चाचणी',
-                        description: 'या पाठावरील बहुपर्यायी सराव चाचणी.',
-                        durationMinutes: 5,
-                        questions: quiz,
-                      );
+    final totalQuizMarks = quiz.fold<int>(0, (sum, q) => sum + q.marks);
 
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ExamPlayerScreen(
-                            exam: exam,
-                            student: widget.student,
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.grey.shade200),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.04),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: themeColor.withOpacity(0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(Icons.lightbulb_outline, size: 48, color: themeColor),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.chapter.chapterTitle,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'इयत्ता ${widget.subject.standard} वी • ${widget.subject.subjectName}',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+                  ),
+                  const Divider(height: 28),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildQuizStat(Icons.format_list_numbered, '${quiz.length}', 'एकूण प्रश्न'),
+                      _buildQuizStat(Icons.stars, '$totalQuizMarks गुण', 'एकूण गुण'),
+                      _buildQuizStat(Icons.timer_outlined, '५ मिनिटे', 'कालावधी'),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: themeColor,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: () {
+                        final exam = OnlineExamModel(
+                          id: 'quiz_${widget.subject.subjectCode}_ch${widget.chapter.chapterNumber}',
+                          standard: widget.subject.standard,
+                          subjectCode: widget.subject.subjectCode,
+                          subjectName: widget.subject.subjectName,
+                          title: '${widget.chapter.chapterTitle} चाचणी',
+                          description: 'या पाठावरील बहुपर्यायी सराव चाचणी.',
+                          durationMinutes: 5,
+                          questions: quiz,
+                        );
+
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ExamPlayerScreen(
+                              exam: exam,
+                              student: widget.student,
+                            ),
                           ),
+                        );
+                      },
+                      icon: const Icon(Icons.play_arrow, color: Colors.white),
+                      label: const Text(
+                        'सराव चाचणी सुरू करा (Start Quiz)',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.play_arrow, color: Colors.white),
-                    label: const Text(
-                      'सराव चाचणी सुरू करा (Start Quiz)',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

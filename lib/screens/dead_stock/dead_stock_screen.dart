@@ -5,6 +5,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/pdf_helper.dart';
 import '../../data/models/dead_stock_model.dart';
 import '../../providers/app_state_provider.dart';
 
@@ -21,6 +22,36 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
+    if (state.currentUser?.isStudent == true) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('शालेय मृतसाठा नोंदवही'),
+          backgroundColor: Colors.white,
+          elevation: 1,
+        ),
+        body: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_outline, size: 52, color: Colors.redAccent),
+                SizedBox(height: 12),
+                Text(
+                  'विद्यार्थी / पालक खात्यासाठी शालेय मृतसाठा नोंदवही उपलब्ध नाही.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final canModify = state.currentUser?.isPeon != true;
+    final isMobile = MediaQuery.sizeOf(context).width < 760;
 
     final filteredList = _selectedCategory == 'सर्व'
         ? state.deadStockList
@@ -32,13 +63,16 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.inventory, color: Colors.brown, size: 26),
-            SizedBox(width: 10),
-            Text(
-              'शालेय मृतसाठा नोंदवही (Dead Stock Register - नमुना १ ते ५)',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            const Icon(Icons.inventory, color: Colors.brown, size: 24),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'शालेय मृतसाठा नोंदवही (Dead Stock Register - नमुना १ ते ५)',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: isMobile ? 14.5 : 17),
+              ),
             ),
           ],
         ),
@@ -46,7 +80,7 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
         elevation: 1,
       ),
       body: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(isMobile ? 10 : 16),
         child: Column(
           children: [
             // Header stats & Action bar
@@ -54,20 +88,20 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               elevation: 2,
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.all(isMobile ? 12 : 16),
                 child: Wrap(
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 10,
                   runSpacing: 10,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         const Icon(Icons.category, color: AppColors.primary),
-                        const SizedBox(width: 10),
                         const Text('वर्गवारी: ', style: TextStyle(fontWeight: FontWeight.bold)),
-                        const SizedBox(width: 8),
                         DropdownButton<String>(
                           value: _selectedCategory,
                           items: ['सर्व', 'फर्निचर', 'डिजिटल/आयटी साहित्य', 'क्रीडा साहित्य', 'प्रयोगशाळा साहित्य', 'इतर']
@@ -77,28 +111,27 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
                             if (val != null) setState(() => _selectedCategory = val);
                           },
                         ),
-                        const SizedBox(width: 12),
                         Chip(
                           label: Text('साहित्य: ${filteredList.length}'),
                           backgroundColor: Colors.blue.shade50,
                         ),
-                        const SizedBox(width: 8),
                         Chip(
                           label: Text('मूल्य: ₹${totalDeadStockValue.toStringAsFixed(0)}'),
                           backgroundColor: Colors.green.shade50,
                         ),
                       ],
                     ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
-                        ElevatedButton.icon(
-                          icon: const Icon(Icons.add_box, size: 18),
-                          label: const Text('नवीन वस्तू नोंदवा'),
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
-                          onPressed: () => _showAddDeadStockDialog(context, state),
-                        ),
-                        const SizedBox(width: 10),
+                        if (canModify)
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.add_box, size: 18),
+                            label: const Text('नवीन वस्तू नोंदवा'),
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
+                            onPressed: () => _showAddDeadStockDialog(context, state),
+                          ),
                         ElevatedButton.icon(
                           icon: const Icon(Icons.print, size: 18),
                           label: const Text('ऑडिट प्रिंट'),
@@ -181,11 +214,38 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
                                       ),
                                     ),
                                     DataCell(
-                                      IconButton(
-                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                                        tooltip: 'हटवा',
-                                        onPressed: () async => await state.deleteDeadStockItem(item.id),
-                                      ),
+                                      canModify
+                                          ? IconButton(
+                                              icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                              tooltip: 'हटवा',
+                                              onPressed: () async {
+                                                final confirm = await showDialog<bool>(
+                                                  context: context,
+                                                  builder: (ctx) => AlertDialog(
+                                                    title: const Text('वस्तू हटवा?'),
+                                                    content: Text('${item.itemName} ही नोंद कायमची हटवायची का?'),
+                                                    actions: [
+                                                      TextButton(
+                                                        onPressed: () => Navigator.pop(ctx, false),
+                                                        child: const Text('रद्द करा'),
+                                                      ),
+                                                      ElevatedButton(
+                                                        style: ElevatedButton.styleFrom(
+                                                          backgroundColor: Colors.red,
+                                                          foregroundColor: Colors.white,
+                                                        ),
+                                                        onPressed: () => Navigator.pop(ctx, true),
+                                                        child: const Text('हटवा'),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                                if (confirm == true) {
+                                                  await state.deleteDeadStockItem(item.id);
+                                                }
+                                              },
+                                            )
+                                          : const Icon(Icons.lock_outline, size: 18, color: Colors.grey),
                                     ),
                                   ],
                                 );
@@ -217,8 +277,8 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('नवीन मृतसाठा साहित्य नोंद'),
-          content: SizedBox(
-            width: 480,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -230,9 +290,10 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: category,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'वर्गवारी', border: OutlineInputBorder()),
                           items: ['फर्निचर', 'डिजिटल/आयटी साहित्य', 'क्रीडा साहित्य', 'प्रयोगशाळा साहित्य', 'इतर']
-                              .map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(fontSize: 12))))
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))))
                               .toList(),
                           onChanged: (val) => setDialogState(() => category = val ?? 'फर्निचर'),
                         ),
@@ -256,16 +317,21 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(controller: rateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'प्रति नग दर (रु.)', border: OutlineInputBorder())),
+                  TextField(
+                    controller: rateCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'प्रति नग दर (रु.)', border: OutlineInputBorder()),
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: source,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'निधी स्त्रोत', border: OutlineInputBorder()),
                           items: ['समग्र शिक्षा अनुदान', 'ZP सेस फंड', 'SMC निधी', 'लोकसहभाग/दानशूर']
-                              .map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(fontSize: 12))))
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))))
                               .toList(),
                           onChanged: (val) => setDialogState(() => source = val ?? 'समग्र शिक्षा अनुदान'),
                         ),
@@ -274,9 +340,10 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           value: condition,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'सद्यस्थिती', border: OutlineInputBorder()),
                           items: ['उत्कृष्ट/चालू', 'दुरुस्तीयोग्य', 'निर्लेखित (अपलेखित)']
-                              .map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(fontSize: 12))))
+                              .map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))))
                               .toList(),
                           onChanged: (val) => setDialogState(() => condition = val ?? 'उत्कृष्ट/चालू'),
                         ),
@@ -291,18 +358,23 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('रद्द करा')),
             ElevatedButton(
               onPressed: () async {
-                if (nameCtrl.text.isEmpty) return;
-                final qty = int.tryParse(qtyCtrl.text) ?? 1;
-                final rate = double.tryParse(rateCtrl.text) ?? 0.0;
+                if (nameCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('कृपया वस्तूचे नाव नोंदवा.'), backgroundColor: Colors.red),
+                  );
+                  return;
+                }
+                final qty = (int.tryParse(qtyCtrl.text.trim()) ?? 1).clamp(1, 999999);
+                final rate = (double.tryParse(rateCtrl.text.trim()) ?? 0.0).clamp(0.0, 99999999.0);
                 final item = DeadStockItemModel(
                   id: 'ds_${DateTime.now().millisecondsSinceEpoch}',
                   itemNumber: state.deadStockList.length + 1,
-                  itemName: nameCtrl.text,
+                  itemName: nameCtrl.text.trim(),
                   category: category,
                   quantity: qty,
                   purchaseDate: DateTime.now(),
-                  voucherOrBillNo: voucherCtrl.text,
-                  supplierName: supplierCtrl.text,
+                  voucherOrBillNo: voucherCtrl.text.trim(),
+                  supplierName: supplierCtrl.text.trim(),
                   ratePerItem: rate,
                   totalAmount: qty * rate,
                   fundingSource: source,
@@ -316,11 +388,18 @@ class _DeadStockScreenState extends State<DeadStockScreen> {
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      qtyCtrl.dispose();
+      voucherCtrl.dispose();
+      supplierCtrl.dispose();
+      rateCtrl.dispose();
+    });
   }
 
   Future<void> _printDeadStockRegister(AppStateProvider state, List<DeadStockItemModel> list) async {
-    final pdf = pw.Document();
+    final theme = await PdfHelper.buildTheme();
+    final pdf = pw.Document(theme: theme);
     final school = state.school;
 
     pdf.addPage(
