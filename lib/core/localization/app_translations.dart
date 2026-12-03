@@ -670,9 +670,9 @@ class AppTranslations {
       'hi': 'स्थानीय सुरक्षित संग्रहण, बिना इंटरनेट सुचारु कार्य',
     },
     'login_version_build': {
-      'mr': 'आवृत्ती v1.2.0 • बिल्ड 3',
-      'en': 'Version v1.2.0 • Build 3',
-      'hi': 'संस्करण v1.2.0 • बिल्ड 3',
+      'mr': 'आवृत्ती v{version} • बिल्ड {build}',
+      'en': 'Version v{version} • Build {build}',
+      'hi': 'संस्करण v{version} • बिल्ड {build}',
     },
     'login_student_title': {
       'mr': 'विद्यार्थी व पालक लॉगिन',

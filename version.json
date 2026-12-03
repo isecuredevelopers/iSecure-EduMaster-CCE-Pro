@@ -1,11 +1,11 @@
 {
-  "version": "1.5.3",
-  "build": 13,
+  "version": "1.5.4",
+  "build": 14,
   "release_date": "2026-12-03",
-  "title": "iSecure EduMaster CCE Pro v1.5.3",
-  "changelog": "- Strict per-user & per-student data isolation across provider and all screens.\n- Mobile/desktop responsive layout fixes and accurate report calculations & Marathi PDF exports.\n- Platform-specific login (Windows staff-only, Android student/parent-only) without role selection or username suggestions.",
+  "title": "iSecure EduMaster CCE Pro v1.5.4",
+  "changelog": "- Fixed Windows in-app update installation: preserves true .zip extension, extracts release bundles cleanly, swaps binaries safely after exit, and auto-relaunches with UAC fallback.\n- Improved Android APK update reliability with .part integrity checks, magic-byte validation, ACTION_INSTALL_PACKAGE fallback, and automatic install resume after granting unknown-sources permission.\n- Synced login footer version display with installed app metadata.",
   "download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/latest",
-  "android_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.3/iSecure-EduMaster-CCE-Pro-v1.5.3-Android.apk",
-  "windows_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.3/iSecure-EduMaster-CCE-Pro-v1.5.3-Windows.zip",
+  "android_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.4/iSecure-EduMaster-CCE-Pro-v1.5.4-Android.apk",
+  "windows_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.4/iSecure-EduMaster-CCE-Pro-v1.5.4-Windows.zip",
   "is_mandatory": false
 }

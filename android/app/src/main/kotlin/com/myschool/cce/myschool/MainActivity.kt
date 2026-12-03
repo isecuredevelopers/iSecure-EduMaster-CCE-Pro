@@ -1,6 +1,9 @@
 package com.myschool.cce.myschool
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -51,34 +54,69 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     val apkFile = File(filePath)
-                    if (!apkFile.exists() || !apkFile.isFile) {
+                    if (!apkFile.exists() || !apkFile.isFile || apkFile.length() < 64L) {
                         result.error("APK_NOT_FOUND", "The downloaded APK was not found at $filePath", null)
+                        return@setMethodCallHandler
+                    }
+                    val hasValidZipHeader = try {
+                        apkFile.inputStream().use { input ->
+                            val header = ByteArray(2)
+                            input.read(header) == 2 &&
+                                header[0] == 0x50.toByte() &&
+                                header[1] == 0x4B.toByte()
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!hasValidZipHeader) {
+                        result.error(
+                            "INVALID_APK",
+                            "Downloaded APK file is incomplete or corrupted.",
+                            null,
+                        )
                         return@setMethodCallHandler
                     }
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                         !packageManager.canRequestPackageInstalls()
                     ) {
-                        startActivity(
-                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                                data = Uri.parse("package:$packageName")
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            },
-                        )
+                        try {
+                            startActivity(
+                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                                    data = Uri.parse("package:$packageName")
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        } catch (_: Exception) {
+                            startActivity(
+                                Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        }
                         result.success(false)
                         return@setMethodCallHandler
                     }
 
                     try {
-                        // Ensure target file is in externalCacheDir or cacheDir for maximum FileProvider compatibility
+                        // Ensure target file is in externalCacheDir or cacheDir for FileProvider compatibility
                         val targetDir = externalCacheDir ?: cacheDir
-                        val targetFile = if (apkFile.parentFile?.canonicalPath != targetDir.canonicalPath) {
+                        val parentCanonical = apkFile.parentFile?.canonicalPath
+                        val alreadyInCache = parentCanonical == cacheDir.canonicalPath ||
+                            (externalCacheDir != null && parentCanonical == externalCacheDir?.canonicalPath)
+                        val targetFile = if (!alreadyInCache) {
                             val dest = File(targetDir, apkFile.name)
                             try {
                                 apkFile.copyTo(dest, overwrite = true)
                                 dest
                             } catch (_: Exception) {
-                                apkFile
+                                val internalDest = File(cacheDir, apkFile.name)
+                                try {
+                                    apkFile.copyTo(internalDest, overwrite = true)
+                                    internalDest
+                                } catch (_: Exception) {
+                                    apkFile
+                                }
                             }
                         } else {
                             apkFile
@@ -103,12 +141,20 @@ class MainActivity : FlutterActivity() {
                                 apkUri,
                                 "application/vnd.android.package-archive",
                             )
+                            clipData = ClipData.newRawUri("", apkUri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
 
-                        // Explicitly grant URI permission to resolving installer activities
-                        val resolveInfoList = packageManager.queryIntentActivities(installIntent, 0)
+                        val resolveInfoList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            packageManager.queryIntentActivities(
+                                installIntent,
+                                PackageManager.ResolveInfoFlags.of(0),
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.queryIntentActivities(installIntent, 0)
+                        }
                         for (resolveInfo in resolveInfoList) {
                             val targetPackage = resolveInfo.activityInfo?.packageName
                             if (!targetPackage.isNullOrBlank()) {
@@ -120,7 +166,28 @@ class MainActivity : FlutterActivity() {
                             }
                         }
 
-                        startActivity(installIntent)
+                        if (resolveInfoList.isNotEmpty()) {
+                            try {
+                                startActivity(installIntent)
+                                result.success(true)
+                                return@setMethodCallHandler
+                            } catch (_: ActivityNotFoundException) {
+                                // Fallback to ACTION_INSTALL_PACKAGE below.
+                            }
+                        }
+
+                        @Suppress("DEPRECATION")
+                        val fallbackIntent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+                            setDataAndType(
+                                apkUri,
+                                "application/vnd.android.package-archive",
+                            )
+                            clipData = ClipData.newRawUri("", apkUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
+                        }
+                        startActivity(fallbackIntent)
                         result.success(true)
                     } catch (error: Exception) {
                         result.error("APK_INSTALL_FAILED", error.message, null)

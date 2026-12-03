@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/services/app_update_service.dart';
 import '../../providers/app_state_provider.dart';
 import '../../widgets/language_selector_sheet.dart';
 import '../../widgets/school_logo_widget.dart';
@@ -41,6 +42,9 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
+    AppUpdateService.ensurePackageInfoLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _showModeSwitcher) {
         final isMobile = MediaQuery.of(context).size.width < 800;
@@ -438,7 +442,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
                       ),
                       Text(
-                        context.tr('login_version_build'),
+                        context.trParams('login_version_build', {
+                          'version': AppUpdateService.currentVersion,
+                          'build': AppUpdateService.buildNumber,
+                        }),
                         style: const TextStyle(fontSize: 9.5, color: Color(0xFF64748B)),
                       ),
                     ],
