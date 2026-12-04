@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/ebook_service.dart';
 import '../../data/models/curriculum_model.dart';
+import '../../widgets/restricted_class_access_scaffold.dart';
 
 class EbookViewerScreen extends StatefulWidget {
   final CurriculumSubjectModel subject;
@@ -50,7 +51,9 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
                 coverUrl: widget.subject.ebookCoverUrl,
                 sizeLabel: widget.subject.ebookSizeLabel,
               ));
-    _checkAndLoadCachedBook();
+    if (isClassContentAllowed(context, widget.subject.standard, listen: false)) {
+      _checkAndLoadCachedBook();
+    }
   }
 
   @override
@@ -243,6 +246,12 @@ class _EbookViewerScreenState extends State<EbookViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final themeColor = Color(widget.subject.colorHex);
+    if (!isClassContentAllowed(context, widget.subject.standard)) {
+      return RestrictedClassAccessScaffold(
+        title: _currentResource.title,
+        appBarColor: themeColor,
+      );
+    }
     final showAppBarZoom = MediaQuery.of(context).size.width >= 600;
 
     return Scaffold(

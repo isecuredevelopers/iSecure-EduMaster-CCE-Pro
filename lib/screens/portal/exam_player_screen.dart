@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../data/models/online_exam_model.dart';
 import '../../data/models/student_model.dart';
 import '../../providers/app_state_provider.dart';
+import '../../widgets/restricted_class_access_scaffold.dart';
 
 class ExamPlayerScreen extends StatefulWidget {
   final OnlineExamModel exam;
@@ -31,7 +32,8 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
     super.initState();
     final mins = widget.exam.durationMinutes > 0 ? widget.exam.durationMinutes : 1;
     _remainingSeconds = mins * 60;
-    if (widget.exam.questions.isNotEmpty) {
+    if (widget.exam.questions.isNotEmpty &&
+        isClassContentAllowed(context, widget.exam.standard, listen: false)) {
       _startTimer();
     }
   }
@@ -255,6 +257,9 @@ class _ExamPlayerScreenState extends State<ExamPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!isClassContentAllowed(context, widget.exam.standard)) {
+      return RestrictedClassAccessScaffold(title: widget.exam.title);
+    }
     final questions = widget.exam.questions;
     if (questions.isEmpty) {
       return Scaffold(

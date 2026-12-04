@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/models/curriculum_model.dart';
 import '../../data/models/online_exam_model.dart';
 import '../../data/models/student_model.dart';
+import '../../widgets/restricted_class_access_scaffold.dart';
 import 'ebook_viewer_screen.dart';
 import 'exam_player_screen.dart';
 
@@ -39,6 +40,12 @@ class _ChapterDetailScreenState extends State<ChapterDetailScreen> with SingleTi
   @override
   Widget build(BuildContext context) {
     final themeColor = Color(widget.subject.colorHex);
+    if (!isClassContentAllowed(context, widget.subject.standard)) {
+      return RestrictedClassAccessScaffold(
+        title: widget.subject.subjectName,
+        appBarColor: themeColor,
+      );
+    }
 
     return Scaffold(
       appBar: AppBar(

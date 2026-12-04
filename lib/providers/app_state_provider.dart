@@ -364,6 +364,16 @@ class AppStateProvider extends ChangeNotifier {
     return _currentUser!.hasAccessTo(standard, division);
   }
 
+  /// Returns true when the active user is allowed to view content for [standard].
+  bool canAccessClassContent(int standard) {
+    if (_currentUser == null || _currentUser!.isAdmin) return true;
+    if (_currentUser!.isStudent) {
+      return _currentStudent != null && _currentStudent!.standard == standard;
+    }
+    if (_currentUser!.isPeon) return false;
+    return true;
+  }
+
   /// All students visible to the currently authenticated user across years.
   List<StudentModel> get accessibleStudents {
     if (_currentUser == null || _currentUser!.isAdmin) {
@@ -2067,14 +2077,18 @@ class AppStateProvider extends ChangeNotifier {
   }
 
   Future<void> toggleHomeworkStatus(String homeworkId, String studentId) async {
-    if (_currentUser?.isStudent == true &&
-        _currentStudent != null &&
-        studentId != _currentStudent!.id) {
-      return;
-    }
     final idx = _homeworkList.indexWhere((h) => h.id == homeworkId);
     if (idx >= 0) {
       final hw = _homeworkList[idx];
+      if (_currentUser?.isStudent == true && _currentStudent != null) {
+        final divAllowed =
+            hw.division.isEmpty || hw.division == _currentStudent!.division;
+        if (studentId != _currentStudent!.id ||
+            hw.standard != _currentStudent!.standard ||
+            !divAllowed) {
+          return;
+        }
+      }
       final completed = List<String>.from(hw.completedStudentIds);
       if (completed.contains(studentId)) {
         completed.remove(studentId);
@@ -2140,7 +2154,8 @@ class AppStateProvider extends ChangeNotifier {
     }
     if (_currentUser?.isStudent == true &&
         _currentStudent != null &&
-        result.studentId != _currentStudent!.id) {
+        (result.studentId != _currentStudent!.id ||
+            result.standard != _currentStudent!.standard)) {
       return;
     }
     final idx = _examResults.indexWhere(

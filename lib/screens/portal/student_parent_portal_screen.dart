@@ -1522,10 +1522,16 @@ class _StudentParentPortalScreenState extends State<StudentParentPortalScreen> {
   // Tab 4: E-Learning Curriculum (पुणे / बालभारती ई-पुस्तके व अभ्यासक्रम)
   // ----------------------------------------------------
   Widget _buildCurriculumTab(StudentModel student, AppStateProvider provider) {
-    final validStd = (_curriculumSelectedStd > 0 ? _curriculumSelectedStd : student.standard).clamp(1, 7);
+    final isStudentUser =
+        (provider.currentUser?.isStudent == true) || provider.currentStudent != null;
+    final validStd = isStudentUser
+        ? student.standard
+        : (_curriculumSelectedStd > 0 ? _curriculumSelectedStd : student.standard).clamp(1, 7);
     return CurriculumEbooksBody(
       selectedStandard: validStd,
+      lockToSelectedStandard: isStudentUser,
       onStandardChanged: (std) {
+        if (isStudentUser) return;
         setState(() {
           _curriculumSelectedStd = std.clamp(1, 7);
         });

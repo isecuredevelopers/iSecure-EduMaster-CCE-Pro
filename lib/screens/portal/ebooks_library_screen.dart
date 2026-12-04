@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/localization/app_translations.dart';
-import '../../core/services/ebook_service.dart';
 import '../../data/local/curriculum_repository.dart';
 import '../../data/models/curriculum_model.dart';
 import '../../data/models/student_model.dart';
@@ -25,12 +24,12 @@ class _EbooksLibraryScreenState extends State<EbooksLibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppStateProvider>();
-    final defaultStd =
-        (state.currentStudent?.standard ?? state.selectedStd).clamp(1, 7);
-    final activeStd = _selectedStd ?? defaultStd;
-    // Never fall back to another student's record when staff/guests browse e-books
+    final isStudentUser = state.currentUser?.isStudent == true;
     final StudentModel? activeStudent =
-        (state.currentUser?.isStudent == true) ? state.currentStudent : null;
+        isStudentUser ? state.currentStudent : null;
+    final int activeStd = isStudentUser && activeStudent != null
+        ? activeStudent.standard
+        : (_selectedStd ?? state.selectedStd).clamp(1, 7);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -39,7 +38,11 @@ class _EbooksLibraryScreenState extends State<EbooksLibraryScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              context.tr('ebooks_screen_title'),
+              isStudentUser && activeStudent != null
+                  ? context.trParams('ebooks_student_title', {
+                      'std': '${activeStudent.standard}',
+                    })
+                  : context.tr('ebooks_screen_title'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -52,29 +55,14 @@ class _EbooksLibraryScreenState extends State<EbooksLibraryScreen> {
             ),
           ],
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: OutlinedButton.icon(
-              onPressed: () =>
-                  EbookService.openOfficialUrl(EbookService.officialPortalUrl),
-              icon: const Icon(Icons.public, size: 16),
-              label: Text(
-                context.tr('ebalbharati_portal'),
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              style: OutlinedButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              ),
-            ),
-          ),
-        ],
       ),
       body: CurriculumEbooksBody(
         selectedStandard: activeStd,
-        onStandardChanged: (std) => setState(() => _selectedStd = std),
+        lockToSelectedStandard: isStudentUser,
+        onStandardChanged: (std) {
+          if (isStudentUser) return;
+          setState(() => _selectedStd = std);
+        },
         student: activeStudent,
       ),
     );
@@ -87,12 +75,14 @@ class CurriculumEbooksBody extends StatefulWidget {
   final int selectedStandard;
   final ValueChanged<int> onStandardChanged;
   final StudentModel? student;
+  final bool lockToSelectedStandard;
 
   const CurriculumEbooksBody({
     super.key,
     required this.selectedStandard,
     required this.onStandardChanged,
     this.student,
+    this.lockToSelectedStandard = false,
   });
 
   @override
@@ -113,8 +103,24 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
 
   @override
   Widget build(BuildContext context) {
+    AppStateProvider? appState;
+    try {
+      appState = context.watch<AppStateProvider>();
+    } catch (_) {
+      appState = null;
+    }
+
+    final bool isProviderStudent =
+        appState?.currentUser?.isStudent == true &&
+        appState?.currentStudent != null;
+    final bool isClassLocked =
+        widget.lockToSelectedStandard || isProviderStudent;
+    final int effectiveStandard = isProviderStudent
+        ? appState!.currentStudent!.standard
+        : widget.selectedStandard;
+
     final subjects =
-        CurriculumRepository.getSubjectsForStandard(widget.selectedStandard);
+        CurriculumRepository.getSubjectsForStandard(effectiveStandard);
     final q = _searchQuery.trim().toLowerCase();
 
     final filteredSubjects = q.isEmpty
@@ -146,6 +152,8 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
       }
     }
 
+    final totalEbooksInStd =
+        subjects.fold<int>(0, (sum, s) => sum + s.allEbooks.length);
     final totalChaptersInStd =
         subjects.fold<int>(0, (sum, s) => sum + s.chapters.length);
 
@@ -165,7 +173,9 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    context.tr('select_class_label'),
+                    isClassLocked
+                        ? context.tr('your_class_label')
+                        : context.tr('select_class_label'),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                   Flexible(
@@ -181,8 +191,12 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                       ),
                       child: Text(
                         context.trParams('ebooks_summary_badge', {
-                          'ebooks': '${CurriculumRepository.totalEbooksCount}',
-                          'chapters': '${CurriculumRepository.totalChaptersCount}',
+                          'ebooks': isClassLocked
+                              ? '$totalEbooksInStd'
+                              : '${CurriculumRepository.totalEbooksCount}',
+                          'chapters': isClassLocked
+                              ? '$totalChaptersInStd'
+                              : '${CurriculumRepository.totalChaptersCount}',
                         }),
                         style: const TextStyle(
                           fontSize: 11,
@@ -196,36 +210,71 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                 ],
               ),
               const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: List.generate(7, (idx) {
-                    final std = idx + 1;
-                    final isSelected = std == widget.selectedStandard;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(
-                          AppTranslations.classChipLabel(std, context.appLanguage),
-                        ),
-                        selected: isSelected,
-                        selectedColor: const Color(0xFF1E88E5),
-                        labelStyle: TextStyle(
-                          color: isSelected ? Colors.white : Colors.black87,
-                          fontWeight:
-                              isSelected ? FontWeight.bold : FontWeight.normal,
-                        ),
-                        onSelected: (_) {
-                          setState(() {
-                            _expandedSubjectCode = null;
-                          });
-                          widget.onStandardChanged(std);
-                        },
+              if (isClassLocked)
+                Container(
+                  key: const Key('locked_student_class_badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E88E5),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.lock_outline,
+                        color: Colors.white,
+                        size: 14,
                       ),
-                    );
-                  }),
+                      const SizedBox(width: 6),
+                      Text(
+                        AppTranslations.classChipLabel(
+                          effectiveStandard,
+                          context.appLanguage,
+                        ),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: List.generate(7, (idx) {
+                      final std = idx + 1;
+                      final isSelected = std == effectiveStandard;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text(
+                            AppTranslations.classChipLabel(std, context.appLanguage),
+                          ),
+                          selected: isSelected,
+                          selectedColor: const Color(0xFF1E88E5),
+                          labelStyle: TextStyle(
+                            color: isSelected ? Colors.white : Colors.black87,
+                            fontWeight:
+                                isSelected ? FontWeight.bold : FontWeight.normal,
+                          ),
+                          onSelected: (_) {
+                            setState(() {
+                              _expandedSubjectCode = null;
+                            });
+                            widget.onStandardChanged(std);
+                          },
+                        ),
+                      );
+                    }),
+                  ),
                 ),
-              ),
               const SizedBox(height: 10),
               // View Mode Toggle + Search
               Wrap(
@@ -315,7 +364,11 @@ class _CurriculumEbooksBodyState extends State<CurriculumEbooksBody> {
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      context.tr('no_ebooks_found'),
+                      subjects.isEmpty
+                          ? context.trParams('no_ebooks_for_class', {
+                              'std': '$effectiveStandard',
+                            })
+                          : context.tr('no_ebooks_found'),
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
                   ),

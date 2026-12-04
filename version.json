@@ -1,11 +1,11 @@
 {
-  "version": "1.5.5",
-  "build": 15,
+  "version": "1.5.6",
+  "build": 16,
   "release_date": "2026-12-04",
-  "title": "iSecure EduMaster CCE Pro v1.5.5",
-  "changelog": "- Supports private source repository architecture via dedicated public Releases feed (iSecure-EduMaster-CCE-Pro-Releases) with zero source code exposed.\n- Added rate-limit-free release manifest resolution, HTTPS enforcement, and SHA-256 package integrity verification for Android and Windows updates.\n- Includes release mirror automation scripts for both local and GitHub Actions workflows.",
+  "title": "iSecure EduMaster CCE Pro v1.5.6",
+  "changelog": "- Removed eBalbharati external portal button from the E-Books Library screen.\n- Enforced strict class-level content isolation for logged-in students across E-Books Library, Student Portal E-Learning tab, E-Book Viewer, Chapter Detail, Exam Player, and provider mutations.\n- Preserved private-repo public release mirror updates with SHA-256 verification.",
   "download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/latest",
-  "android_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.5/iSecure-EduMaster-CCE-Pro-v1.5.5-Android.apk",
-  "windows_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.5/iSecure-EduMaster-CCE-Pro-v1.5.5-Windows.zip",
+  "android_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.6/iSecure-EduMaster-CCE-Pro-v1.5.6-Android.apk",
+  "windows_download_url": "https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro/releases/download/v1.5.6/iSecure-EduMaster-CCE-Pro-v1.5.6-Windows.zip",
   "is_mandatory": false
 }

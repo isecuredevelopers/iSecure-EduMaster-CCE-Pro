@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:myschool/data/local/curriculum_repository.dart';
 import 'package:myschool/data/models/homework_model.dart';
 import 'package:myschool/data/models/online_exam_model.dart';
 import 'package:myschool/data/models/student_model.dart';
@@ -17,6 +18,10 @@ import 'package:myschool/screens/evaluation/descriptive_notes_screen.dart';
 import 'package:myschool/screens/evaluation/marks_entry_screen.dart';
 import 'package:myschool/screens/library/library_screen.dart';
 import 'package:myschool/screens/mdm/mdm_management_screen.dart';
+import 'package:myschool/screens/portal/chapter_detail_screen.dart';
+import 'package:myschool/screens/portal/ebook_viewer_screen.dart';
+import 'package:myschool/screens/portal/ebooks_library_screen.dart';
+import 'package:myschool/screens/portal/exam_player_screen.dart';
 import 'package:myschool/screens/portal/student_parent_portal_screen.dart';
 import 'package:myschool/screens/reports/monthly_attendance_abstract_screen.dart';
 import 'package:myschool/screens/reports/progress_card_screen.dart';
@@ -369,5 +374,146 @@ void main() {
       expect(saved.studentPassword, equals('customPin99'));
       expect(saved.isPromoted, isTrue);
     });
+
+    testWidgets(
+      'EbooksLibraryScreen removes eBalbharti portal button and locks logged-in student to own class only',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final provider = AppStateProvider();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final std3Student = StudentModel(
+          id: 'stu_std3_lock',
+          schoolId: provider.school.id,
+          academicYearId: provider.currentYear.id,
+          standard: 3,
+          division: '1',
+          grNo: '9303',
+          rollNoSem1: 4,
+          studentNameMr: 'तिसरी विद्यार्थी',
+          studentNameEn: 'Std Three Student',
+          motherName: 'आई',
+          gender: 'M',
+          dateOfBirth: DateTime(2016, 4, 15),
+        );
+        await provider.addOrUpdateStudent(
+          std3Student,
+          switchToStudentClass: false,
+        );
+
+        final loginRes = await provider.loginStudent(std3Student.grNo, '123');
+        expect(loginRes['success'], isTrue);
+        expect(provider.currentStudent?.standard, equals(3));
+
+        // 1. EbooksLibraryScreen: no eBalbharati portal button and no other class chips
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppStateProvider>.value(
+            value: provider,
+            child: const MaterialApp(home: EbooksLibraryScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('ई-बालभारती पोर्टल'), findsNothing);
+        expect(find.textContaining('eBalbharati Portal'), findsNothing);
+        expect(find.byIcon(Icons.public), findsNothing);
+
+        expect(find.byKey(const Key('locked_student_class_badge')), findsOneWidget);
+        expect(find.text('इयत्ता ३ री'), findsWidgets);
+        for (final otherChip in [
+          'इयत्ता १ ली',
+          'इयत्ता २ री',
+          'इयत्ता ४ थी',
+          'इयत्ता ५ वी',
+          'इयत्ता ६ वी',
+          'इयत्ता ७ वी',
+        ]) {
+          expect(find.text(otherChip), findsNothing);
+        }
+
+        // Only Class 3 subjects appear; Class 6/7 subjects must not appear
+        expect(find.textContaining('मराठी बालभारती इयत्ता तिसरी'), findsWidgets);
+        expect(find.textContaining('सामान्य विज्ञान'), findsNothing);
+
+        // 2. StudentParentPortalScreen E-Learning tab also locks student to Std 3 only
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppStateProvider>.value(
+            value: provider,
+            child: const MaterialApp(home: StudentParentPortalScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('ई-लर्निंग'));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('locked_student_class_badge')), findsOneWidget);
+        expect(find.text('इयत्ता १ ली'), findsNothing);
+        expect(find.text('इयत्ता ७ वी'), findsNothing);
+
+        // 3. Direct access to another standard's EbookViewerScreen, ChapterDetailScreen, or ExamPlayerScreen is blocked
+        final std7Subject = CurriculumRepository.getSubjectsForStandard(7).first;
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppStateProvider>.value(
+            value: provider,
+            child: MaterialApp(home: EbookViewerScreen(subject: std7Subject)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppStateProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              home: ChapterDetailScreen(
+                subject: std7Subject,
+                chapter: std7Subject.chapters.first,
+                student: std3Student,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+
+        final std7Exam = OnlineExamModel(
+          id: 'exam_std7_blocked',
+          standard: 7,
+          subjectCode: 'sci_7',
+          subjectName: 'सामान्य विज्ञान',
+          title: 'Std 7 Exam',
+          description: 'Blocked for Std 3 student',
+          durationMinutes: 5,
+          questions: [
+            ExamQuestionModel(
+              id: 'q1',
+              question: 'Q1',
+              options: const ['A', 'B'],
+              correctOptionIndex: 0,
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AppStateProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              home: ExamPlayerScreen(exam: std7Exam, student: std3Student),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+        expect(find.text('Q1'), findsNothing);
+
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 }

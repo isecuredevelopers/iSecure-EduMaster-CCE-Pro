@@ -42,8 +42,8 @@ class AppUpdateInfo {
 }
 
 class AppUpdateService {
-  static String currentVersion = '1.5.5';
-  static String buildNumber = '15';
+  static String currentVersion = '1.5.6';
+  static String buildNumber = '16';
   static const String sourceGithubOwner = 'isecuredevelopers';
   static const String sourceGithubRepo = 'iSecure-EduMaster-CCE-Pro';
   static const String releaseGithubOwner = 'isecuredevelopers';

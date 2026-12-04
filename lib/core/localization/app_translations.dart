@@ -2030,6 +2030,11 @@ class AppTranslations {
       'en': 'Complete Curriculum & Balbharati E-Books (Std 1–7 📚)',
       'hi': 'संपूर्ण पाठ्यक्रम व बालभारती ई-पुस्तकें (कक्षा 1 से 7 📚)',
     },
+    'ebooks_student_title': {
+      'mr': 'अभ्यासक्रम व बालभारती ई-बुक्स (इयत्ता {std} 📚)',
+      'en': 'Curriculum & Balbharati E-Books (Class {std} 📚)',
+      'hi': 'पाठ्यक्रम व बालभारती ई-पुस्तकें (कक्षा {std} 📚)',
+    },
     'ebooks_screen_subtitle': {
       'mr': 'महाराष्ट्र राज्य पाठ्यपुस्तक निर्मिती मंडळ (बालभारती), पुणे / SCERT अधिकृत ई-पुस्तके',
       'en': 'Maharashtra State Bureau of Textbook Production (Balbharati), Pune / SCERT Official E-Books',
@@ -2044,6 +2049,21 @@ class AppTranslations {
       'mr': 'इयत्ता निवडा (Class):',
       'en': 'Select Class:',
       'hi': 'कक्षा चुनें (Class):',
+    },
+    'your_class_label': {
+      'mr': 'तुमची इयत्ता (Your Class):',
+      'en': 'Your Class:',
+      'hi': 'आपकी कक्षा (Your Class):',
+    },
+    'no_ebooks_for_class': {
+      'mr': 'इयत्ता {std} साठी ई-पुस्तके उपलब्ध नाहीत.',
+      'en': 'No e-books available for Standard {std}.',
+      'hi': 'कक्षा {std} के लिए ई-पुस्तकें उपलब्ध नहीं हैं।',
+    },
+    'student_other_class_restricted': {
+      'mr': 'तुम्हाला फक्त तुमच्या स्वतःच्या इयत्तेचाच अभ्यासक्रम व साहित्य पाहण्याची परवानगी आहे.',
+      'en': 'You are only permitted to access content for your own class.',
+      'hi': 'आपको केवल अपनी ही कक्षा की सामग्री देखने की अनुमति है।',
     },
     'ebooks_summary_badge': {
       'mr': 'बालभारती पुणे • {ebooks} ई-बुक्स • {chapters} धडे',
