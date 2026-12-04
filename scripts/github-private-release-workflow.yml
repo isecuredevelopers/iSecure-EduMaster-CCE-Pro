@@ -1,0 +1,144 @@
+# Template for `.github/workflows/release.yml` when `isecuredevelopers/iSecure-EduMaster-CCE-Pro` is PRIVATE.
+# It builds Windows + Android inside your private repo and mirrors ONLY the compiled binaries + version.json
+# to the public repository `isecuredevelopers/iSecure-EduMaster-CCE-Pro-Releases` (zero source code exposed).
+#
+# Required setup in your GitHub Private Repo (`isecuredevelopers/iSecure-EduMaster-CCE-Pro`):
+#   1. Settings -> Secrets and variables -> Actions -> New repository secret:
+#      Name : RELEASE_SYNC_TOKEN
+#      Value: Fine-grained PAT with "Contents: Read & write" on `isecuredevelopers/iSecure-EduMaster-CCE-Pro-Releases`
+#   2. Copy this file to `.github/workflows/release.yml`.
+
+name: Build & Deploy Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.5.5)'
+        required: true
+        default: '1.5.5'
+
+jobs:
+  build:
+    name: Build Windows & Android Production Release
+    runs-on: windows-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Private Code
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.47.9'
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Build Windows Executable
+        run: flutter build windows --release
+
+      - name: Build Android APK
+        run: flutter build apk --release
+
+      - name: Package Release Files & Compute Hashes
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}"
+          if (-not $ver) { $ver = "v${{ inputs.version }}" }
+          if (-not $ver.StartsWith("v")) { $ver = "v$ver" }
+          $cleanVer = $ver.TrimStart("v")
+
+          $publicRepo = "isecuredevelopers/iSecure-EduMaster-CCE-Pro-Releases"
+          $zipName = "iSecure-EduMaster-CCE-Pro-$ver-Windows.zip"
+          $apkName = "iSecure-EduMaster-CCE-Pro-$ver-Android.apk"
+
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $zipName -Force
+          Copy-Item -Path "build\app\outputs\flutter-apk\app-release.apk" -Destination $apkName -Force
+
+          $apkSize = (Get-Item $apkName).Length
+          $zipSize = (Get-Item $zipName).Length
+          $apkSha = (Get-FileHash -Path $apkName -Algorithm SHA256).Hash.ToLower()
+          $zipSha = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
+
+          $pubspec = Get-Content "pubspec.yaml" -Raw
+          $buildNum = 1
+          if ($pubspec -match '(?m)^version:\s*[0-9.]+\+([0-9]+)') { $buildNum = [int]$Matches[1] }
+
+          $existing = Get-Content "version.json" -Raw | ConvertFrom-Json
+          $publicManifest = [ordered]@{
+            version = $cleanVer
+            build = $buildNum
+            release_date = (Get-Date -Format "yyyy-MM-dd")
+            title = "iSecure EduMaster CCE Pro $ver"
+            changelog = $existing.changelog
+            download_url = "https://github.com/$publicRepo/releases/latest"
+            android_download_url = "https://github.com/$publicRepo/releases/download/$ver/$apkName"
+            windows_download_url = "https://github.com/$publicRepo/releases/download/$ver/$zipName"
+            android_size_bytes = $apkSize
+            windows_size_bytes = $zipSize
+            android_sha256 = $apkSha
+            windows_sha256 = $zipSha
+            is_mandatory = [bool]$existing.is_mandatory
+          } | ConvertTo-Json -Depth 4
+          [System.IO.File]::WriteAllText("public_version.json", "$publicManifest`n", (New-Object System.Text.UTF8Encoding $false))
+
+          Write-Output "VER=$ver" >> $env:GITHUB_ENV
+          Write-Output "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+          Write-Output "APK_NAME=$apkName" >> $env:GITHUB_ENV
+
+      - name: Publish Archive Release in Private Source Repo
+        uses: softprops/action-gh-release@v2
+        with:
+          name: iSecure EduMaster CCE Pro ${{ env.VER }}
+          tag_name: ${{ env.VER }}
+          files: |
+            ${{ env.ZIP_NAME }}
+            ${{ env.APK_NAME }}
+            version.json
+          fail_on_unmatched_files: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mirror Compiled Binaries to Public Releases Repo
+        if: ${{ secrets.RELEASE_SYNC_TOKEN != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SYNC_TOKEN }}
+        run: |
+          $publicRepo = "isecuredevelopers/iSecure-EduMaster-CCE-Pro-Releases"
+          $ver = "${{ env.VER }}"
+          $zip = "${{ env.ZIP_NAME }}"
+          $apk = "${{ env.APK_NAME }}"
+          Copy-Item -Path "public_version.json" -Destination "version.json" -Force
+
+          $manifestBytes = [System.IO.File]::ReadAllBytes("version.json")
+          $manifestB64 = [Convert]::ToBase64String($manifestBytes)
+          $existingRemote = gh api "repos/$publicRepo/contents/version.json" 2>$null
+          if ($LASTEXITCODE -eq 0 -and $existingRemote) {
+            $sha = ($existingRemote | ConvertFrom-Json).sha
+            gh api --method PUT "repos/$publicRepo/contents/version.json" -f message="chore: release $ver" -f content="$manifestB64" -f sha="$sha" | Out-Null
+          } else {
+            gh api --method PUT "repos/$publicRepo/contents/version.json" -f message="chore: release $ver" -f content="$manifestB64" | Out-Null
+          }
+
+          gh release view $ver -R $publicRepo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $ver -R $publicRepo $zip $apk version.json --clobber
+          } else {
+            gh release create $ver -R $publicRepo $zip $apk version.json --title "iSecure EduMaster CCE Pro $ver" --notes "Official compiled Android APK & Windows release binaries."
+          }

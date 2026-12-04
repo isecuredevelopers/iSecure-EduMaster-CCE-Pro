@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:myschool/core/services/app_update_service.dart';
 
@@ -425,5 +427,183 @@ void main() {
         },
       );
     }
+
+    test('isTrustedDownloadUrl enforces HTTPS outside test loopback', () {
+      expect(
+        AppUpdateService.isTrustedDownloadUrl(
+          'https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro-Releases/releases/download/v1.5.5/app.apk',
+        ),
+        isTrue,
+      );
+      expect(
+        AppUpdateService.isTrustedDownloadUrl(
+          'http://example.com/app.apk',
+          allowLoopbackForTest: false,
+        ),
+        isFalse,
+      );
+      expect(
+        AppUpdateService.isTrustedDownloadUrl(
+          'http://127.0.0.1:8080/update.zip',
+          allowLoopbackForTest: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('downloadInstaller verifies expectedSha256 and rejects tampered payloads', () async {
+      final payload = _buildSampleWindowsReleaseZip();
+      final validSha = sha256.convert(payload).toString();
+      final tamperedSha = List<String>.filled(64, 'a').join();
+      final tempDir = await Directory.systemTemp.createTemp('isecure_sha_test_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+
+      try {
+        server.listen((HttpRequest req) async {
+          req.response.statusCode = HttpStatus.ok;
+          req.response.headers.contentLength = payload.length;
+          req.response.add(payload);
+          await req.response.close();
+        });
+
+        String? completedPath;
+        String? errorMsg;
+        await AppUpdateService.downloadInstaller(
+          downloadUrl: 'http://127.0.0.1:${server.port}/release.zip',
+          fileName: 'iSecure-EduMaster-1.5.5-Windows.zip',
+          expectedSizeBytes: payload.length,
+          expectedSha256: validSha,
+          overrideDownloadDir: tempDir.path,
+          onProgress: (_, _, _) {},
+          onComplete: (p) => completedPath = p,
+          onError: (e) => errorMsg = e,
+        );
+        expect(errorMsg, isNull);
+        expect(completedPath, isNotNull);
+
+        // Delete cached valid file then verify mismatched SHA-256 fails cleanly
+        await File(completedPath!).delete();
+        String? badPath;
+        String? badErr;
+        await AppUpdateService.downloadInstaller(
+          downloadUrl: 'http://127.0.0.1:${server.port}/release.zip',
+          fileName: 'iSecure-EduMaster-1.5.5-Windows.zip',
+          expectedSizeBytes: payload.length,
+          expectedSha256: tamperedSha,
+          overrideDownloadDir: tempDir.path,
+          onProgress: (_, _, _) {},
+          onComplete: (p) => badPath = p,
+          onError: (e) => badErr = e,
+        );
+        expect(badPath, isNull);
+        expect(badErr, isNotNull);
+      } finally {
+        await server.close(force: true);
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    });
+
+    test('checkForUpdateWithFeeds prefers public Releases repo and never hits private fallback once live', () async {
+      final requestedPaths = <String>[];
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+
+      try {
+        server.listen((HttpRequest req) async {
+          requestedPaths.add(req.uri.path);
+          if (req.uri.path == '/releases-repo/releases/latest/download/version.json') {
+            req.response.statusCode = HttpStatus.ok;
+            req.response.write(
+              jsonEncode({
+                'version': '1.5.5',
+                'title': 'v1.5.5 Public Releases',
+                'android_download_url':
+                    'http://127.0.0.1:${server.port}/releases-repo/v1.5.5.apk',
+                'windows_download_url':
+                    'http://127.0.0.1:${server.port}/releases-repo/v1.5.5.zip',
+                'android_size_bytes': 70000123,
+                'windows_size_bytes': 18900456,
+                'android_sha256': List<String>.filled(64, '1').join(),
+                'windows_sha256': List<String>.filled(64, '2').join(),
+              }),
+            );
+            await req.response.close();
+            return;
+          }
+          if (req.uri.path == '/private-fallback/releases/latest/download/version.json') {
+            req.response.statusCode = HttpStatus.ok;
+            req.response.write(
+              jsonEncode({
+                'version': '1.5.4',
+                'windows_download_url':
+                    'http://127.0.0.1:${server.port}/private-fallback/v1.5.4.zip',
+              }),
+            );
+            await req.response.close();
+            return;
+          }
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+        });
+
+        final base = 'http://127.0.0.1:${server.port}';
+        final activeInfo = await AppUpdateService.checkForUpdateWithFeeds(
+          currentVer: '1.5.5',
+          isAndroid: false,
+          allowLoopbackForTest: true,
+          feeds: [
+            (
+              repoUrl: '$base/releases-repo',
+              releaseManifestUrl: '$base/releases-repo/releases/latest/download/version.json',
+              rawManifestUrl: '$base/releases-repo/raw/version.json',
+              apiLatestReleaseUrl: '$base/releases-repo/api/latest',
+            ),
+            (
+              repoUrl: '$base/private-fallback',
+              releaseManifestUrl: '$base/private-fallback/releases/latest/download/version.json',
+              rawManifestUrl: '$base/private-fallback/raw/version.json',
+              apiLatestReleaseUrl: '$base/private-fallback/api/latest',
+            ),
+          ],
+        );
+
+        expect(activeInfo, isNotNull);
+        expect(activeInfo!.latestVersion, '1.5.5');
+        expect(activeInfo.hasUpdate, isFalse);
+        expect(activeInfo.assetSizeBytes, 18900456);
+        expect(activeInfo.sha256, List<String>.filled(64, '2').join());
+        // Public Releases repo answered 200 OK cleanly, so fallback/private repo is never touched
+        expect(requestedPaths, ['/releases-repo/releases/latest/download/version.json']);
+
+        // When primary does not exist yet (404 across endpoints), transition fallback works seamlessly
+        requestedPaths.clear();
+        final fallbackInfo = await AppUpdateService.checkForUpdateWithFeeds(
+          currentVer: '1.5.3',
+          isAndroid: false,
+          allowLoopbackForTest: true,
+          feeds: [
+            (
+              repoUrl: '$base/missing-releases-repo',
+              releaseManifestUrl: '$base/missing/release/version.json',
+              rawManifestUrl: '$base/missing/raw/version.json',
+              apiLatestReleaseUrl: '$base/missing/api/latest',
+            ),
+            (
+              repoUrl: '$base/private-fallback',
+              releaseManifestUrl: '$base/private-fallback/releases/latest/download/version.json',
+              rawManifestUrl: '$base/private-fallback/raw/version.json',
+              apiLatestReleaseUrl: '$base/private-fallback/api/latest',
+            ),
+          ],
+        );
+
+        expect(fallbackInfo, isNotNull);
+        expect(fallbackInfo!.latestVersion, '1.5.4');
+        expect(fallbackInfo.hasUpdate, isTrue);
+      } finally {
+        await server.close(force: true);
+      }
+    });
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -15,6 +16,7 @@ class AppUpdateInfo {
   final String releasePageUrl;
   final String? downloadUrl;
   final int? assetSizeBytes;
+  final String? sha256;
   final bool hasUpdate;
   final bool isMandatory;
 
@@ -27,6 +29,7 @@ class AppUpdateInfo {
     required this.releasePageUrl,
     this.downloadUrl,
     this.assetSizeBytes,
+    this.sha256,
     required this.hasUpdate,
     this.isMandatory = false,
   });
@@ -39,21 +42,37 @@ class AppUpdateInfo {
 }
 
 class AppUpdateService {
-  static String currentVersion = '1.5.4';
-  static String buildNumber = '14';
-  static const String githubOwner = 'isecuredevelopers';
-  static const String githubRepo = 'iSecure-EduMaster-CCE-Pro';
+  static String currentVersion = '1.5.5';
+  static String buildNumber = '15';
+  static const String sourceGithubOwner = 'isecuredevelopers';
+  static const String sourceGithubRepo = 'iSecure-EduMaster-CCE-Pro';
+  static const String releaseGithubOwner = 'isecuredevelopers';
+  static const String releaseGithubRepo = 'iSecure-EduMaster-CCE-Pro-Releases';
+
+  static const String githubOwner = releaseGithubOwner;
+  static const String githubRepo = releaseGithubRepo;
   static const String repoUrl =
-      'https://github.com/isecuredevelopers/iSecure-EduMaster-CCE-Pro';
+      'https://github.com/$releaseGithubOwner/$releaseGithubRepo';
+
+  /// Ordered repositories checked for updates:
+  /// 1. Dedicated public releases-only repo (zero source code; works when source repo is private)
+  /// 2. Legacy source repo fallback during transition if public releases repo has not been published yet
+  static const List<({String owner, String repo})> releaseFeeds = [
+    (owner: releaseGithubOwner, repo: releaseGithubRepo),
+    (owner: sourceGithubOwner, repo: sourceGithubRepo),
+  ];
+
   static const MethodChannel _androidUpdateChannel = MethodChannel(
     'com.myschool.cce.myschool/updates',
   );
   static Future<void>? _packageInfoLoad;
 
   static const String apiLatestReleaseUrl =
-      'https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest';
+      'https://api.github.com/repos/$releaseGithubOwner/$releaseGithubRepo/releases/latest';
   static const String rawVersionJsonUrl =
-      'https://raw.githubusercontent.com/$githubOwner/$githubRepo/main/version.json';
+      'https://raw.githubusercontent.com/$releaseGithubOwner/$releaseGithubRepo/main/version.json';
+  static const String releaseAssetManifestUrl =
+      'https://github.com/$releaseGithubOwner/$releaseGithubRepo/releases/latest/download/version.json';
 
   /// Populate [currentVersion] and [buildNumber] once from native package metadata.
   static Future<void> ensurePackageInfoLoaded() async {
@@ -151,6 +170,39 @@ class AppUpdateService {
       return 'iSecure-EduMaster-$safeVer-Windows.zip';
     }
     return 'iSecure-EduMaster-$safeVer-Setup.exe';
+  }
+
+  /// Verify that a download URL uses HTTPS (allowing localhost/127.0.0.1 only inside test suites).
+  static bool isTrustedDownloadUrl(
+    String? url, {
+    bool allowLoopbackForTest = false,
+  }) {
+    if (url == null || url.trim().isEmpty) return false;
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null) return false;
+    if (uri.scheme == 'https') return uri.host.isNotEmpty;
+    if (allowLoopbackForTest &&
+        uri.scheme == 'http' &&
+        (uri.host == '127.0.0.1' || uri.host == 'localhost')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Verify that [file] matches [expectedSha256] hex digest via streaming hash.
+  static Future<bool> hasMatchingSha256(
+    File file,
+    String expectedSha256,
+  ) async {
+    final normalizedExpected = expectedSha256.trim().toLowerCase();
+    if (normalizedExpected.isEmpty) return true;
+    try {
+      if (!await file.exists()) return false;
+      final digest = await sha256.bind(file.openRead()).first;
+      return digest.toString().toLowerCase() == normalizedExpected;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Verify that [file] has the expected binary magic header (`PK` for APK/ZIP, `MZ` for EXE).
@@ -285,116 +337,255 @@ class AppUpdateService {
     }
   }
 
-  /// Check online GitHub repository for new release.
-  static Future<AppUpdateInfo?> checkForUpdate() async {
-    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+  static int? _parseIntOrNull(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value.trim());
+    return null;
+  }
+
+  /// Parse a `version.json` manifest into [AppUpdateInfo].
+  static AppUpdateInfo? parseVersionJsonManifest(
+    Map<String, dynamic> data, {
+    required String fallbackRepoUrl,
+    String? currentVer,
+    bool? isAndroid,
+    bool allowLoopbackForTest = false,
+  }) {
+    final remoteVer = data['version']?.toString().trim() ?? '';
+    if (remoteVer.isEmpty) return null;
+
+    final androidPlatform = isAndroid ?? Platform.isAndroid;
+    final windowsPlatform = isAndroid == null ? Platform.isWindows : !isAndroid;
+
+    final title =
+        data['title']?.toString() ?? 'iSecure EduMaster CCE Pro नवीन आवृत्ती';
+    final notes =
+        data['changelog']?.toString() ?? 'नवीन कार्यक्षमता व सुधारणा';
+    final platformDownloadUrl = androidPlatform
+        ? data['android_download_url']
+        : windowsPlatform
+        ? data['windows_download_url']
+        : null;
+    final rawDownloadUrl =
+        platformDownloadUrl?.toString() ??
+        data['download_url']?.toString() ??
+        '$fallbackRepoUrl/releases/latest';
+    final downloadUrl = isTrustedDownloadUrl(
+          rawDownloadUrl,
+          allowLoopbackForTest: allowLoopbackForTest,
+        )
+        ? rawDownloadUrl
+        : '$fallbackRepoUrl/releases/latest';
+
+    final platformSize = androidPlatform
+        ? _parseIntOrNull(data['android_size_bytes'])
+        : windowsPlatform
+        ? _parseIntOrNull(data['windows_size_bytes'])
+        : null;
+    final rawSha = androidPlatform
+        ? data['android_sha256']?.toString().trim()
+        : windowsPlatform
+        ? data['windows_sha256']?.toString().trim()
+        : null;
+    final validSha = (rawSha != null && RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(rawSha))
+        ? rawSha.toLowerCase()
+        : null;
+
+    final releaseDate = data['release_date']?.toString() ?? '';
+    final isMandatory = data['is_mandatory'] == true;
+    final localVer = currentVer ?? currentVersion;
+
+    return AppUpdateInfo(
+      currentVersion: localVer,
+      latestVersion: remoteVer.replaceAll('v', '').replaceAll('V', ''),
+      releaseTitle: title,
+      releaseNotes: notes,
+      releaseDate: releaseDate,
+      releasePageUrl: fallbackRepoUrl,
+      downloadUrl: downloadUrl,
+      assetSizeBytes: platformSize,
+      sha256: validSha,
+      hasUpdate: isVersionNewer(remoteVer, localVer),
+      isMandatory: isMandatory,
+    );
+  }
+
+  /// Parse a GitHub Releases REST API `/releases/latest` JSON payload into [AppUpdateInfo].
+  static AppUpdateInfo? parseGitHubReleaseApiPayload(
+    Map<String, dynamic> data, {
+    required String fallbackRepoUrl,
+    String? currentVer,
+    bool? isAndroid,
+  }) {
+    final tagName = data['tag_name']?.toString().trim() ?? '';
+    if (tagName.isEmpty) return null;
+
+    final title =
+        data['name']?.toString() ?? 'iSecure EduMaster नवीन आवृत्ती';
+    final notes = data['body']?.toString() ?? 'नवीन कार्यक्षमता व सुधारणा';
+    final htmlUrl = data['html_url']?.toString() ?? fallbackRepoUrl;
+    final publishedAt = data['published_at']?.toString().split('T').first ?? '';
+
+    String? downloadUrl;
+    int? assetSize;
+
+    if (data['assets'] is List && (data['assets'] as List).isNotEmpty) {
+      final assets = (data['assets'] as List).whereType<Map>();
+      final match = selectBestAsset(assets, isAndroid: isAndroid);
+      if (match != null) {
+        downloadUrl = match['browser_download_url']?.toString();
+        assetSize = _parseIntOrNull(match['size']);
+      }
+    }
+
+    downloadUrl ??= htmlUrl;
+    final localVer = currentVer ?? currentVersion;
+
+    return AppUpdateInfo(
+      currentVersion: localVer,
+      latestVersion: tagName.replaceAll('v', '').replaceAll('V', ''),
+      releaseTitle: title,
+      releaseNotes: notes,
+      releaseDate: publishedAt,
+      releasePageUrl: htmlUrl,
+      downloadUrl: downloadUrl,
+      assetSizeBytes: assetSize,
+      hasUpdate: isVersionNewer(tagName, localVer),
+    );
+  }
+
+  static Future<String?> _fetchTextFollowingRedirects(
+    HttpClient client,
+    String url, {
+    Map<String, String> headers = const {},
+    Duration timeout = const Duration(seconds: 8),
+    bool allowLoopbackForTest = false,
+  }) async {
+    var currentUrl = url;
+    for (var hop = 0; hop < 6; hop++) {
+      if (!isTrustedDownloadUrl(
+        currentUrl,
+        allowLoopbackForTest: allowLoopbackForTest,
+      )) {
+        return null;
+      }
+      final request = await client.getUrl(Uri.parse(currentUrl));
+      request.followRedirects = false;
+      request.headers.set('User-Agent', 'iSecure-EduMaster-CCE-Pro');
+      headers.forEach(request.headers.set);
+
+      final response = await request.close().timeout(timeout);
+      if (response.isRedirect &&
+          response.headers.value(HttpHeaders.locationHeader) != null) {
+        final loc = response.headers.value(HttpHeaders.locationHeader)!;
+        await response.drain<void>().catchError((_) {});
+        currentUrl = Uri.parse(currentUrl).resolve(loc).toString();
+        continue;
+      }
+      if (response.statusCode == 200) {
+        return await response.transform(utf8.decoder).join().timeout(timeout);
+      }
+      await response.drain<void>().catchError((_) {});
       return null;
     }
-    await ensurePackageInfoLoaded();
+    return null;
+  }
 
+  /// Check an ordered list of update feeds for the latest release.
+  /// Prefer rate-limit-free release/raw `version.json` first, then Releases REST API.
+  static Future<AppUpdateInfo?> checkForUpdateWithFeeds({
+    required List<
+      ({
+        String repoUrl,
+        String releaseManifestUrl,
+        String rawManifestUrl,
+        String apiLatestReleaseUrl,
+      })
+    >
+    feeds,
+    String? currentVer,
+    bool? isAndroid,
+    bool allowLoopbackForTest = false,
+  }) async {
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
 
-    // 1. Try GitHub Releases API first
     try {
-      final request = await client.getUrl(Uri.parse(apiLatestReleaseUrl));
-      request.headers.set('User-Agent', 'iSecure-EduMaster-CCE-Pro');
-      request.headers.set('Accept', 'application/vnd.github.v3+json');
-      final response = await request.close().timeout(
-        const Duration(seconds: 10),
-      );
-
-      if (response.statusCode == 200) {
-        final body = await response.transform(utf8.decoder).join();
-        final Map<String, dynamic> data = jsonDecode(body);
-
-        final tagName = data['tag_name']?.toString() ?? '';
-        final title =
-            data['name']?.toString() ?? 'iSecure EduMaster नवीन आवृत्ती';
-        final notes = data['body']?.toString() ?? 'नवीन कार्यक्षमता व सुधारणा';
-        final htmlUrl = data['html_url']?.toString() ?? repoUrl;
-        final publishedAt =
-            data['published_at']?.toString().split('T').first ?? '';
-
-        String? downloadUrl;
-        int? assetSize;
-
-        if (data['assets'] is List && (data['assets'] as List).isNotEmpty) {
-          final assets = (data['assets'] as List).whereType<Map>();
-          final match = selectBestAsset(assets);
-          if (match != null) {
-            downloadUrl = match['browser_download_url']?.toString();
-            assetSize = match['size'] is int ? match['size'] as int : null;
+      for (final feed in feeds) {
+        // 1. Direct release asset version.json (no api.github.com 60 req/hr rate limit)
+        try {
+          final body = await _fetchTextFollowingRedirects(
+            client,
+            feed.releaseManifestUrl,
+            allowLoopbackForTest: allowLoopbackForTest,
+          );
+          if (body != null) {
+            final decoded = jsonDecode(body);
+            if (decoded is Map<String, dynamic>) {
+              final info = parseVersionJsonManifest(
+                decoded,
+                fallbackRepoUrl: feed.repoUrl,
+                currentVer: currentVer,
+                isAndroid: isAndroid,
+                allowLoopbackForTest: allowLoopbackForTest,
+              );
+              if (info != null) return info;
+            }
           }
+        } catch (e) {
+          debugPrint('Release version.json check error (${feed.repoUrl}): $e');
         }
 
-        downloadUrl ??= htmlUrl;
+        // 2. Branch raw version.json (no api.github.com rate limit)
+        try {
+          final body = await _fetchTextFollowingRedirects(
+            client,
+            feed.rawManifestUrl,
+            allowLoopbackForTest: allowLoopbackForTest,
+          );
+          if (body != null) {
+            final decoded = jsonDecode(body);
+            if (decoded is Map<String, dynamic>) {
+              final info = parseVersionJsonManifest(
+                decoded,
+                fallbackRepoUrl: feed.repoUrl,
+                currentVer: currentVer,
+                isAndroid: isAndroid,
+                allowLoopbackForTest: allowLoopbackForTest,
+              );
+              if (info != null) return info;
+            }
+          }
+        } catch (e) {
+          debugPrint('Raw version.json check error (${feed.repoUrl}): $e');
+        }
 
-        final hasUpdate = isVersionNewer(tagName, currentVersion);
-
-        client.close();
-        return AppUpdateInfo(
-          currentVersion: currentVersion,
-          latestVersion: tagName.replaceAll('v', '').replaceAll('V', ''),
-          releaseTitle: title,
-          releaseNotes: notes,
-          releaseDate: publishedAt,
-          releasePageUrl: htmlUrl,
-          downloadUrl: downloadUrl,
-          assetSizeBytes: assetSize,
-          hasUpdate: hasUpdate,
-        );
+        // 3. GitHub Releases REST API fallback (works even if version.json asset was omitted)
+        try {
+          final body = await _fetchTextFollowingRedirects(
+            client,
+            feed.apiLatestReleaseUrl,
+            headers: const {'Accept': 'application/vnd.github.v3+json'},
+            timeout: const Duration(seconds: 10),
+            allowLoopbackForTest: allowLoopbackForTest,
+          );
+          if (body != null) {
+            final decoded = jsonDecode(body);
+            if (decoded is Map<String, dynamic>) {
+              final info = parseGitHubReleaseApiPayload(
+                decoded,
+                fallbackRepoUrl: feed.repoUrl,
+                currentVer: currentVer,
+                isAndroid: isAndroid,
+              );
+              if (info != null) return info;
+            }
+          }
+        } catch (e) {
+          debugPrint('GitHub Releases API check error (${feed.repoUrl}): $e');
+        }
       }
-    } catch (e) {
-      debugPrint('GitHub Releases API check error: $e');
-    }
-
-    // 2. Fallback to raw version.json if Releases API is empty or rate-limited
-    try {
-      final request = await client.getUrl(Uri.parse(rawVersionJsonUrl));
-      request.headers.set('User-Agent', 'iSecure-EduMaster-CCE-Pro');
-      final response = await request.close().timeout(
-        const Duration(seconds: 8),
-      );
-
-      if (response.statusCode == 200) {
-        final body = await response.transform(utf8.decoder).join();
-        final Map<String, dynamic> data = jsonDecode(body);
-
-        final remoteVer = data['version']?.toString() ?? '';
-        final title =
-            data['title']?.toString() ??
-            'iSecure EduMaster CCE Pro नवीन आवृत्ती';
-        final notes =
-            data['changelog']?.toString() ?? 'नवीन कार्यक्षमता व सुधारणा';
-        final platformDownloadUrl = Platform.isAndroid
-            ? data['android_download_url']
-            : Platform.isWindows
-            ? data['windows_download_url']
-            : null;
-        final downloadUrl =
-            platformDownloadUrl?.toString() ??
-            data['download_url']?.toString() ??
-            '$repoUrl/releases/latest';
-        final releaseDate = data['release_date']?.toString() ?? '';
-        final isMandatory = data['is_mandatory'] == true;
-
-        final hasUpdate = isVersionNewer(remoteVer, currentVersion);
-
-        return AppUpdateInfo(
-          currentVersion: currentVersion,
-          latestVersion: remoteVer,
-          releaseTitle: title,
-          releaseNotes: notes,
-          releaseDate: releaseDate,
-          releasePageUrl: repoUrl,
-          downloadUrl: downloadUrl,
-          hasUpdate: hasUpdate,
-          isMandatory: isMandatory,
-        );
-      }
-    } catch (e) {
-      debugPrint('Raw version.json check error: $e');
     } finally {
       client.close();
     }
@@ -402,11 +593,36 @@ class AppUpdateService {
     return null;
   }
 
-  /// Download the installer on desktop or the APK into Android's private cache with resume & integrity checks.
+  /// Check online GitHub release repositories for new version without requiring source repo visibility.
+  static Future<AppUpdateInfo?> checkForUpdate() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    await ensurePackageInfoLoaded();
+
+    final feeds = releaseFeeds
+        .map(
+          (f) => (
+            repoUrl: 'https://github.com/${f.owner}/${f.repo}',
+            releaseManifestUrl:
+                'https://github.com/${f.owner}/${f.repo}/releases/latest/download/version.json',
+            rawManifestUrl:
+                'https://raw.githubusercontent.com/${f.owner}/${f.repo}/main/version.json',
+            apiLatestReleaseUrl:
+                'https://api.github.com/repos/${f.owner}/${f.repo}/releases/latest',
+          ),
+        )
+        .toList();
+
+    return checkForUpdateWithFeeds(feeds: feeds, currentVer: currentVersion);
+  }
+
+  /// Download the installer on desktop or the APK into Android's private cache with resume, SHA-256 & integrity checks.
   static Future<void> downloadInstaller({
     required String downloadUrl,
     required String fileName,
     int? expectedSizeBytes,
+    String? expectedSha256,
     String? overrideDownloadDir,
     required void Function(double progress, int downloaded, int total)
     onProgress,
@@ -414,6 +630,15 @@ class AppUpdateService {
     required void Function(String error) onError,
   }) async {
     try {
+      final allowLoopback = Platform.environment.containsKey('FLUTTER_TEST');
+      if (!isTrustedDownloadUrl(
+        downloadUrl,
+        allowLoopbackForTest: allowLoopback,
+      )) {
+        onError('असुरक्षित डाउनलोड लिंक नाकारली (फक्त HTTPS अनुमत आहे).');
+        return;
+      }
+
       final downloadDirPath =
           overrideDownloadDir ?? await getDownloadDirectoryPath();
       final downloadDir = Directory(downloadDirPath);
@@ -431,12 +656,14 @@ class AppUpdateService {
       final file = File(filePath);
       final partFile = File('$filePath.part');
 
-      // Reuse already-downloaded verified installer only when exact expected size matches
+      // Reuse already-downloaded verified installer only when exact expected size (and optional SHA-256) matches
       if (expectedSizeBytes != null &&
           expectedSizeBytes > 0 &&
           await file.exists() &&
           await file.length() == expectedSizeBytes &&
-          await hasValidBinaryHeader(file, extension)) {
+          await hasValidBinaryHeader(file, extension) &&
+          (expectedSha256 == null ||
+              await hasMatchingSha256(file, expectedSha256))) {
         onProgress(1.0, expectedSizeBytes, expectedSizeBytes);
         onComplete(filePath);
         return;
@@ -468,6 +695,12 @@ class AppUpdateService {
           late HttpClientResponse response;
           var redirectHops = 0;
           while (true) {
+            if (!isTrustedDownloadUrl(
+              currentUrl,
+              allowLoopbackForTest: allowLoopback,
+            )) {
+              throw const HttpException('असुरक्षित रीडायरेक्ट URL नाकारली.');
+            }
             final request = await client.getUrl(Uri.parse(currentUrl));
             request.followRedirects = false;
             request.headers.set(
@@ -520,7 +753,10 @@ class AppUpdateService {
                     expectedSizeBytes <= 0 ||
                     downloadedBytes == expectedSizeBytes);
 
-            if (sizeMatches && await hasValidBinaryHeader(partFile, extension)) {
+            if (sizeMatches &&
+                await hasValidBinaryHeader(partFile, extension) &&
+                (expectedSha256 == null ||
+                    await hasMatchingSha256(partFile, expectedSha256))) {
               client.close();
               if (await file.exists()) {
                 await file.delete();
@@ -596,6 +832,18 @@ class AppUpdateService {
             downloadedBytes = 0;
             throw const HttpException(
               'डाउनलोड केलेली फाइल अवैध किंवा खराब (Corrupted) आहे.',
+            );
+          }
+
+          if (expectedSha256 != null &&
+              expectedSha256.trim().isNotEmpty &&
+              !await hasMatchingSha256(partFile, expectedSha256)) {
+            if (await partFile.exists()) {
+              await partFile.delete();
+            }
+            downloadedBytes = 0;
+            throw const HttpException(
+              'डाउनलोड फाइल सुरक्षा पडताळणी (SHA-256) अपयशी ठरली.',
             );
           }
 
@@ -987,6 +1235,7 @@ class _UpdateDialogContentState extends State<_UpdateDialogContent>
       downloadUrl: url,
       fileName: fileName,
       expectedSizeBytes: widget.info.assetSizeBytes,
+      expectedSha256: widget.info.sha256,
       onProgress: (prog, downloaded, total) {
         if (!mounted) return;
         setState(() {

@@ -9,17 +9,17 @@ cd /d "%~dp0"
 
 echo [1/3] Adding files to Git...
 git add .
-git commit -m "feat: release v1.5.4 - fix Windows and Android in-app update installation" 2>nul
+git commit -m "feat: release v1.5.5 - private-repo-ready public releases auto-update & SHA-256 verification" 2>nul
 
 echo.
-echo [2/3] Creating Release Tag v1.5.4...
-git tag -fa v1.5.4 -m "iSecure EduMaster CCE Pro Release v1.5.4"
+echo [2/3] Creating Release Tag v1.5.5...
+git tag -fa v1.5.5 -m "iSecure EduMaster CCE Pro Release v1.5.5"
 
 echo.
 echo [3/3] Pushing code and tags to GitHub...
 echo (जर ब्राउझर किंवा लॉगिन विंडो उघडली, तर कृपया GitHub वर Sign In / Authorize करा)
 git push -u origin main
-git push origin v1.5.4 --force
+git push origin v1.5.5 --force
 
 echo.
 echo ========================================================
